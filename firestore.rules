@@ -1,0 +1,160 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function currentUser() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function getTask(taskId) {
+      return get(/databases/$(database)/documents/tasks/$(taskId)).data;
+    }
+
+    // Users collection (doc ID = uid)
+    match /users/{userId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && request.auth.uid == userId
+        && request.resource.data.role in ['poster', 'worker']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.dob is string
+        && request.resource.data.ratingAvg == 0
+        && request.resource.data.ratingCount == 0
+        && (
+          request.resource.data.isMinor == false ||
+          (
+            request.resource.data.parentalConsent is map
+            && request.resource.data.parentalConsent.given == true
+            && request.resource.data.parentalConsent.guardianName is string
+            && request.resource.data.parentalConsent.guardianName.size() >= 2
+            && request.resource.data.parentalConsent.guardianPhone is string
+            && request.resource.data.parentalConsent.guardianPhone.size() >= 10
+          )
+        );
+
+      allow update: if isSignedIn() && (
+        (
+          request.auth.uid == userId
+          && request.resource.data.role == resource.data.role
+          && request.resource.data.dob == resource.data.dob
+          && request.resource.data.isMinor == resource.data.isMinor
+          && request.resource.data.ratingAvg == resource.data.ratingAvg
+          && request.resource.data.ratingCount == resource.data.ratingCount
+        ) || (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingAvg', 'ratingCount'])
+          && request.resource.data.ratingCount == resource.data.ratingCount + 1
+          && request.resource.data.ratingAvg >= 1
+          && request.resource.data.ratingAvg <= 5
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // Tasks collection
+    match /tasks/{taskId} {
+      allow read: if isSignedIn() && (
+        currentUser().role == 'poster'
+        || currentUser().isMinor == false
+        || resource.data.minorFriendly == true
+      );
+
+      allow create: if isSignedIn()
+        && currentUser().role == 'poster'
+        && request.resource.data.posterId == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.title.size() >= 3
+        && request.resource.data.pay is number
+        && request.resource.data.pay > 0
+        && request.resource.data.payType in ['fixed', 'hourly']
+        && request.resource.data.mode in ['online', 'offline']
+        && request.resource.data.status == 'open'
+        && request.resource.data.paymentStatus == 'unpaid';
+
+      allow update: if isSignedIn()
+        && resource.data.posterId == request.auth.uid
+        && request.resource.data.posterId == resource.data.posterId;
+
+      allow delete: if false;
+    }
+
+    // Applications collection (doc ID = taskId_workerId)
+    match /applications/{appId} {
+      allow read: if isSignedIn() && (
+        resource == null
+        || resource.data.workerId == request.auth.uid
+        || resource.data.posterId == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && appId == request.resource.data.taskId + '_' + request.auth.uid
+        && currentUser().role == 'worker'
+        && request.resource.data.workerId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && getTask(request.resource.data.taskId).status == 'open'
+        && (
+          currentUser().isMinor == false
+          || getTask(request.resource.data.taskId).minorFriendly == true
+        );
+
+      allow update: if isSignedIn() && (
+        // Worker withdraws only while pending
+        (
+          request.auth.uid == resource.data.workerId
+          && resource.data.status == 'pending'
+          && request.resource.data.status == 'withdrawn'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        ) ||
+        // Poster accepts or rejects pending applicant
+        (
+          request.auth.uid == resource.data.posterId
+          && resource.data.status == 'pending'
+          && request.resource.data.status in ['accepted', 'rejected']
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // Reviews collection (doc ID = taskId_reviewerId)
+    match /reviews/{reviewId} {
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+        && reviewId == request.resource.data.taskId + '_' + request.auth.uid
+        && request.resource.data.reviewerId == request.auth.uid
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && getTask(request.resource.data.taskId).status == 'completed'
+        && (
+          (
+            request.auth.uid == getTask(request.resource.data.taskId).posterId
+            && request.resource.data.revieweeId == getTask(request.resource.data.taskId).acceptedWorkerId
+          ) || (
+            request.auth.uid == getTask(request.resource.data.taskId).acceptedWorkerId
+            && request.resource.data.revieweeId == getTask(request.resource.data.taskId).posterId
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // Reports collection (reviewed manually in Firebase Console)
+    match /reports/{reportId} {
+      allow create: if isSignedIn()
+        && request.resource.data.reporterId == request.auth.uid
+        && request.resource.data.status == 'new'
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0;
+
+      allow read, update, delete: if false;
+    }
+  }
+}

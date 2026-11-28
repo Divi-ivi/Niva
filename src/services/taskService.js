@@ -1,0 +1,280 @@
+import {
+  addDoc,
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import { db, isFirebaseConfigured } from '../firebase';
+import { PAYMENT_STATUSES, TASK_STATUSES } from '../utils/constants';
+import { toJsDate } from '../utils/format';
+import { validateTaskForm } from '../utils/validators';
+import { loadDemoDb, saveDemoDb } from './demoStore';
+import { isBlockedBetween } from './safetyService';
+import { getUserProfile, getUsersMap } from './userService';
+
+function sortByNewest(items) {
+  return [...items].sort((a, b) => {
+    const da = toJsDate(a.createdAt)?.getTime() || 0;
+    const dbTime = toJsDate(b.createdAt)?.getTime() || 0;
+    return dbTime - da;
+  });
+}
+
+function hydrateTask(task, poster) {
+  if (!poster) return task;
+  return {
+    ...task,
+    posterName: poster.name || task.posterName,
+    posterPhotoURL: poster.photoURL ?? task.posterPhotoURL ?? '',
+    posterVerified: Boolean(poster.phoneVerified),
+    posterRating: Number(poster.ratingAvg || 0),
+    posterRatingCount: Number(poster.ratingCount || 0),
+    _posterBlockedUids: poster.blockedUids || [],
+  };
+}
+
+export async function createTask(posterProfile, taskInput) {
+  if (!posterProfile || posterProfile.role !== 'poster') {
+    throw new Error('Only Posters can post new gigs.');
+  }
+
+  const { valid, errors } = validateTaskForm(taskInput);
+  if (!valid) {
+    const firstErr = Object.values(errors)[0];
+    throw new Error(firstErr || 'Please check the gig details.');
+  }
+
+  const payload = {
+    posterId: posterProfile.uid,
+    posterName: posterProfile.name || 'Poster',
+    posterPhotoURL: posterProfile.photoURL || '',
+    title: taskInput.title.trim(),
+    description: taskInput.description.trim(),
+    category: taskInput.category,
+    date: taskInput.date,
+    mode: taskInput.mode,
+    city: taskInput.mode === 'offline' ? taskInput.city : '',
+    pay: Number(taskInput.pay),
+    payType: taskInput.payType || 'fixed',
+    minorFriendly: Boolean(taskInput.minorFriendly),
+    status: TASK_STATUSES.OPEN,
+    acceptedWorkerId: null,
+    paymentStatus: PAYMENT_STATUSES.UNPAID,
+  };
+
+  if (!isFirebaseConfigured) {
+    const store = loadDemoDb();
+    const id = `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const record = {
+      id,
+      ...payload,
+      posterVerified: Boolean(posterProfile.phoneVerified),
+      posterRating: Number(posterProfile.ratingAvg || 0),
+      createdAt: new Date().toISOString(),
+    };
+    store.tasks[id] = record;
+    saveDemoDb(store);
+    return record;
+  }
+
+  const ref = await addDoc(collection(db, 'tasks'), {
+    ...payload,
+    createdAt: serverTimestamp(),
+  });
+  return { id: ref.id, ...payload, createdAt: new Date().toISOString() };
+}
+
+export async function getOpenTasks(currentProfile, filters = {}) {
+  let rawTasks = [];
+
+  if (!isFirebaseConfigured) {
+    const store = loadDemoDb();
+    rawTasks = Object.values(store.tasks).filter(
+      (t) => t.status === TASK_STATUSES.OPEN
+    );
+  } else {
+    const constraints = [where('status', '==', TASK_STATUSES.OPEN)];
+    if (currentProfile?.role === 'worker' && currentProfile?.isMinor) {
+      constraints.push(where('minorFriendly', '==', true));
+    }
+    const snap = await getDocs(query(collection(db, 'tasks'), ...constraints));
+    rawTasks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+  }
+
+  const postersMap = await getUsersMap(rawTasks.map((t) => t.posterId));
+  let tasks = rawTasks
+    .map((t) => hydrateTask(t, postersMap[t.posterId]))
+    .filter((t) => {
+      const poster = postersMap[t.posterId];
+      if (isBlockedBetween(currentProfile, poster)) return false;
+      if (currentProfile?.role === 'worker' && currentProfile?.isMinor && !t.minorFriendly) {
+        return false;
+      }
+      return true;
+    });
+
+  const { search, category, mode, city, minPay, minorFriendlyOnly } = filters;
+
+  if (search && search.trim()) {
+    const q = search.trim().toLowerCase();
+    tasks = tasks.filter(
+      (t) =>
+        t.title?.toLowerCase().includes(q) ||
+        t.description?.toLowerCase().includes(q) ||
+        t.category?.toLowerCase().includes(q) ||
+        t.city?.toLowerCase().includes(q) ||
+        t.posterName?.toLowerCase().includes(q)
+    );
+  }
+
+  if (category && category !== 'All') {
+    tasks = tasks.filter((t) => t.category === category);
+  }
+
+  if (mode && mode !== 'all') {
+    tasks = tasks.filter((t) => t.mode === mode);
+  }
+
+  if (city && city !== 'All' && mode !== 'online') {
+    tasks = tasks.filter((t) => t.mode === 'offline' && t.city === city);
+  }
+
+  if (minPay && Number(minPay) > 0) {
+    tasks = tasks.filter((t) => Number(t.pay) >= Number(minPay));
+  }
+
+  if (minorFriendlyOnly) {
+    tasks = tasks.filter((t) => Boolean(t.minorFriendly));
+  }
+
+  return sortByNewest(tasks);
+}
+
+export async function getTaskById(taskId, currentProfile) {
+  if (!taskId) return null;
+
+  let task = null;
+  if (!isFirebaseConfigured) {
+    const store = loadDemoDb();
+    task = store.tasks[taskId] ? { ...store.tasks[taskId] } : null;
+  } else {
+    const snap = await getDoc(doc(db, 'tasks', taskId));
+    task = snap.exists() ? { id: snap.id, ...snap.data() } : null;
+  }
+
+  if (!task) return null;
+
+  if (currentProfile?.role === 'worker' && currentProfile?.isMinor && !task.minorFriendly) {
+    return { restrictedMinor: true, id: task.id };
+  }
+
+  const poster = await getUserProfile(task.posterId);
+  if (isBlockedBetween(currentProfile, poster)) {
+    return { blocked: true, id: task.id };
+  }
+
+  return hydrateTask(task, poster);
+}
+
+export async function getPosterTasks(posterId) {
+  if (!posterId) return [];
+
+  let tasks = [];
+  let appCounts = {};
+
+  if (!isFirebaseConfigured) {
+    const store = loadDemoDb();
+    tasks = Object.values(store.tasks).filter((t) => t.posterId === posterId);
+    Object.values(store.applications).forEach((app) => {
+      if (app.posterId === posterId && app.status !== 'withdrawn') {
+        appCounts[app.taskId] = (appCounts[app.taskId] || 0) + 1;
+      }
+    });
+  } else {
+    const taskSnap = await getDocs(
+      query(collection(db, 'tasks'), where('posterId', '==', posterId))
+    );
+    tasks = taskSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+
+    await Promise.all(
+      tasks.map(async (t) => {
+        try {
+          const appsSnap = await getDocs(
+            query(collection(db, 'applications'), where('taskId', '==', t.id))
+          );
+          appCounts[t.id] = appsSnap.docs.filter(
+            (d) => d.data().status !== 'withdrawn'
+          ).length;
+        } catch {
+          appCounts[t.id] = 0;
+        }
+      })
+    );
+  }
+
+  return sortByNewest(tasks).map((t) => ({
+    ...t,
+    applicantCount: appCounts[t.id] || 0,
+  }));
+}
+
+export async function markTaskCompleted(taskId, posterUid) {
+  if (!taskId || !posterUid) throw new Error('Invalid gig reference.');
+
+  if (!isFirebaseConfigured) {
+    const store = loadDemoDb();
+    const task = store.tasks[taskId];
+    if (!task) throw new Error('Gig not found.');
+    if (task.posterId !== posterUid) throw new Error('Only the poster can complete this gig.');
+    if (task.status !== TASK_STATUSES.ASSIGNED) {
+      throw new Error('Only assigned gigs can be marked completed.');
+    }
+    store.tasks[taskId] = { ...task, status: TASK_STATUSES.COMPLETED };
+    saveDemoDb(store);
+    return store.tasks[taskId];
+  }
+
+  const ref = doc(db, 'tasks', taskId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Gig not found.');
+  const task = snap.data();
+  if (task.posterId !== posterUid) throw new Error('Only the poster can complete this gig.');
+  if (task.status !== TASK_STATUSES.ASSIGNED) {
+    throw new Error('Only assigned gigs can be marked completed.');
+  }
+  await updateDoc(ref, { status: TASK_STATUSES.COMPLETED });
+  return { id: snap.id, ...task, status: TASK_STATUSES.COMPLETED };
+}
+
+export async function markTaskPaidSimulated(taskId, posterUid) {
+  if (!taskId || !posterUid) throw new Error('Invalid gig reference.');
+
+  if (!isFirebaseConfigured) {
+    const store = loadDemoDb();
+    const task = store.tasks[taskId];
+    if (!task) throw new Error('Gig not found.');
+    if (task.posterId !== posterUid) throw new Error('Only the poster can mark payment.');
+    if (task.status !== TASK_STATUSES.COMPLETED) {
+      throw new Error('Complete the gig before marking simulated payment.');
+    }
+    store.tasks[taskId] = { ...task, paymentStatus: PAYMENT_STATUSES.SIMULATED_PAID };
+    saveDemoDb(store);
+    return store.tasks[taskId];
+  }
+
+  const ref = doc(db, 'tasks', taskId);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) throw new Error('Gig not found.');
+  const task = snap.data();
+  if (task.posterId !== posterUid) throw new Error('Only the poster can mark payment.');
+  if (task.status !== TASK_STATUSES.COMPLETED) {
+    throw new Error('Complete the gig before marking simulated payment.');
+  }
+  await updateDoc(ref, { paymentStatus: PAYMENT_STATUSES.SIMULATED_PAID });
+  return { id: snap.id, ...task, paymentStatus: PAYMENT_STATUSES.SIMULATED_PAID };
+}

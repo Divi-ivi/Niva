@@ -1,0 +1,70 @@
+import { CURRENCY_SYMBOL } from './constants';
+
+export function formatPay(pay, payType = 'fixed') {
+  const amount = Number(pay) || 0;
+  const formatted = new Intl.NumberFormat('en-IN').format(amount);
+  return payType === 'hourly'
+    ? `${CURRENCY_SYMBOL}${formatted}/hr`
+    : `${CURRENCY_SYMBOL}${formatted}`;
+}
+
+export function toJsDate(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value;
+  if (typeof value?.toDate === 'function') return value.toDate();
+  if (typeof value === 'object' && typeof value.seconds === 'number') {
+    return new Date(value.seconds * 1000);
+  }
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+export function formatDate(value) {
+  if (!value) return 'Flexible date';
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const [y, m, d] = value.split('-').map(Number);
+    const local = new Date(y, m - 1, d);
+    return local.toLocaleDateString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+  }
+  const date = toJsDate(value);
+  if (!date) return String(value);
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+export function getInitials(name) {
+  if (!name || typeof name !== 'string') return 'N';
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return 'N';
+  if (words.length === 1) return words[0][0].toUpperCase();
+  return (words[0][0] + words[words.length - 1][0]).toUpperCase();
+}
+
+export function formatModeLabel(mode, city) {
+  if (mode === 'online') return 'Online';
+  if (mode === 'both') return city ? `Online & ${city}` : 'Online & Offline';
+  return city || 'City';
+}
+
+export function formatStatusLabel(status) {
+  const map = {
+    open: 'Open',
+    assigned: 'Assigned',
+    completed: 'Completed',
+    cancelled: 'Cancelled',
+    pending: 'Pending',
+    accepted: 'Accepted',
+    rejected: 'Rejected',
+    withdrawn: 'Withdrawn',
+    unpaid: 'Unpaid',
+    simulated_paid: 'Paid (simulated)',
+  };
+  return map[status] || status;
+}

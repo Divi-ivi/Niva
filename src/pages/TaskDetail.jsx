@@ -1,0 +1,324 @@
+import { ArrowLeft, Calendar, ShieldAlert } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { PageShell } from '../components/layout/PageShell';
+import { StickyCta } from '../components/layout/StickyCta';
+import { Avatar } from '../components/people/Avatar';
+import { RatingStars } from '../components/people/RatingStars';
+import { ReportBlockMenu } from '../components/safety/ReportBlockMenu';
+import { VerifiedBadge } from '../components/safety/VerifiedBadge';
+import { Badge } from '../components/ui/Badge';
+import { Button } from '../components/ui/Button';
+import { Card } from '../components/ui/Card';
+import { Chip } from '../components/ui/Chip';
+import { Input } from '../components/ui/Input';
+import { useAuth } from '../context/AuthContext';
+import {
+  applyToTask,
+  getApplicationForTaskAndWorker,
+  withdrawApplication,
+} from '../services/applicationService';
+import { getTaskById } from '../services/taskService';
+import { ROLES } from '../utils/constants';
+import {
+  formatDate,
+  formatModeLabel,
+  formatPay,
+  formatStatusLabel,
+} from '../utils/format';
+
+export function TaskDetail() {
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const { profile, role } = useAuth();
+
+  const [task, setTask] = useState(null);
+  const [existingApp, setExistingApp] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [introNote, setIntroNote] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      setLoading(true);
+      setError('');
+      try {
+        const fetched = await getTaskById(id, profile);
+        if (!active) return;
+        setTask(fetched);
+
+        if (fetched && !fetched.restrictedMinor && !fetched.blocked && role === ROLES.WORKER) {
+          const app = await getApplicationForTaskAndWorker(fetched.id, profile.uid);
+          if (active) setExistingApp(app);
+        }
+      } catch (err) {
+        if (active) setError(err.message || 'Could not load gig details.');
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [id, profile, role]);
+
+  async function handleApply(e) {
+    e.preventDefault();
+    setError('');
+    setSuccessMsg('');
+    setSubmitting(true);
+    try {
+      const created = await applyToTask({
+        task,
+        workerProfile: profile,
+        message: introNote,
+      });
+      setExistingApp(created);
+      setIntroNote('');
+      setSuccessMsg('Application sent! The poster will review your profile.');
+    } catch (err) {
+      setError(err.message || 'Could not apply to this gig.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleWithdraw() {
+    if (!existingApp) return;
+    setSubmitting(true);
+    setError('');
+    try {
+      const updated = await withdrawApplication(existingApp.id, profile.uid);
+      setExistingApp(updated);
+      setSuccessMsg('Application withdrawn.');
+    } catch (err) {
+      setError(err.message || 'Could not withdraw.');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const canApply =
+    role === ROLES.WORKER &&
+    task &&
+    !task.restrictedMinor &&
+    !task.blocked &&
+    task.status === 'open' &&
+    !existingApp;
+
+  return (
+    <PageShell hasStickyCta={canApply}>
+      <div className="page-narrow stack-md">
+        <div>
+          <Link
+            to={role === ROLES.POSTER ? '/my-tasks' : '/tasks'}
+            className="niva-btn niva-btn--ghost niva-btn--sm"
+          >
+            <ArrowLeft size={20} strokeWidth={2} />
+            <span>Back</span>
+          </Link>
+        </div>
+
+        {loading ? (
+          <Card large>
+            <p className="text-muted">Loading gig details…</p>
+          </Card>
+        ) : !task ? (
+          <Card large className="stack-md">
+            <h2>Gig not found</h2>
+            <p className="text-muted">This gig may have been removed.</p>
+            <Link to="/tasks" className="niva-btn niva-btn--outline">
+              Browse gigs
+            </Link>
+          </Card>
+        ) : task.restrictedMinor ? (
+          <Card large className="stack-md">
+            <div className="safety-callout row-wrap">
+              <ShieldAlert size={20} strokeWidth={2} color="#7D2E2E" />
+              <div>
+                <strong>Under-18 Safety Restriction</strong>
+                <p className="text-small">
+                  This gig is not marked minor-friendly, so under-18 workers cannot view
+                  or apply to it.
+                </p>
+              </div>
+            </div>
+            <Link to="/tasks" className="niva-btn niva-btn--primary">
+              Back to minor-friendly gigs
+            </Link>
+          </Card>
+        ) : task.blocked ? (
+          <Card large className="stack-md">
+            <h2>Gig unavailable</h2>
+            <p className="text-muted">
+              This listing is hidden due to block settings.
+            </p>
+            <Link to="/tasks" className="niva-btn niva-btn--outline">
+              Browse other gigs
+            </Link>
+          </Card>
+        ) : (
+          <>
+            <Card large className="stack-md">
+              <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                <div className="row-wrap">
+                  <Chip isStatic>{task.category}</Chip>
+                  <Badge variant={task.mode === 'online' ? 'online' : 'city'}>
+                    {formatModeLabel(task.mode, task.city)}
+                  </Badge>
+                  {task.minorFriendly && <Badge variant="minor">Minor-friendly</Badge>}
+                  <Badge variant={task.status}>{formatStatusLabel(task.status)}</Badge>
+                </div>
+
+                <ReportBlockMenu
+                  targetUserId={task.posterId}
+                  targetName={task.posterName}
+                  taskId={task.id}
+                  onBlocked={() => navigate('/tasks')}
+                />
+              </div>
+
+              <div className="row-between" style={{ alignItems: 'flex-end', flexWrap: 'wrap' }}>
+                <h1 style={{ flex: '1 1 280px' }}>{task.title}</h1>
+                <div className="stack-sm" style={{ gap: '2px', alignItems: 'flex-end' }}>
+                  <span
+                    style={{
+                      fontFamily: 'var(--font-head)',
+                      fontWeight: 600,
+                      fontSize: '28px',
+                      color: 'var(--sage-primary)',
+                    }}
+                  >
+                    {formatPay(task.pay, task.payType)}
+                  </span>
+                  <span className="text-muted">
+                    {task.payType === 'hourly' ? 'Per-hour rate' : 'Fixed pay'} · Simulated MVP
+                  </span>
+                </div>
+              </div>
+
+              <div className="row-wrap text-muted">
+                <Calendar size={18} strokeWidth={2} />
+                <span>Gig date: {formatDate(task.date)}</span>
+              </div>
+            </Card>
+
+            {/* Description card */}
+            <Card large className="stack-sm">
+              <h3>About this gig</h3>
+              <p style={{ whiteSpace: 'pre-line' }}>{task.description}</p>
+            </Card>
+
+            {/* Poster summary card */}
+            <Card large className="row-between" style={{ flexWrap: 'wrap' }}>
+              <div className="row-wrap" style={{ gap: '12px' }}>
+                <Avatar src={task.posterPhotoURL} name={task.posterName} size={48} />
+                <div className="stack-sm" style={{ gap: '4px' }}>
+                  <div className="row-wrap">
+                    <strong>{task.posterName}</strong>
+                    {task.posterVerified && <VerifiedBadge />}
+                  </div>
+                  <RatingStars
+                    value={task.posterRating}
+                    count={task.posterRatingCount || (task.posterRating > 0 ? 1 : 0)}
+                  />
+                </div>
+              </div>
+              <Link
+                to={`/profile/${task.posterId}`}
+                className="niva-btn niva-btn--outline niva-btn--sm"
+              >
+                View poster profile
+              </Link>
+            </Card>
+
+            {role === ROLES.POSTER && task.posterId === profile?.uid && (
+              <Card large className="row-between" style={{ flexWrap: 'wrap' }}>
+                <span className="text-small">
+                  You posted this gig. Review applicants or mark it completed.
+                </span>
+                <Link
+                  to={`/my-tasks/${task.id}/applicants`}
+                  className="niva-btn niva-btn--primary niva-btn--sm"
+                >
+                  View applicants
+                </Link>
+              </Card>
+            )}
+
+            {role === ROLES.WORKER && existingApp && (
+              <Card large className="stack-md">
+                <div className="row-between">
+                  <h3>Your application</h3>
+                  <Badge variant={existingApp.status}>
+                    {formatStatusLabel(existingApp.status)}
+                  </Badge>
+                </div>
+                <p className="text-muted">“{existingApp.message}”</p>
+                <div className="row-wrap">
+                  {existingApp.status === 'pending' && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      loading={submitting}
+                      onClick={handleWithdraw}
+                    >
+                      Withdraw application
+                    </Button>
+                  )}
+                  <Link
+                    to="/my-applications"
+                    className="niva-btn niva-btn--outline niva-btn--sm"
+                  >
+                    Go to My Applications
+                  </Link>
+                </div>
+              </Card>
+            )}
+
+            {canApply && (
+              <Card large>
+                <form id="apply-form" className="stack-md" onSubmit={handleApply}>
+                  <h3>Interested in this gig?</h3>
+                  <Input
+                    id="apply-note"
+                    as="textarea"
+                    label="Short intro note"
+                    placeholder="Share your relevant experience or when you are free…"
+                    value={introNote}
+                    maxLength={280}
+                    onChange={(e) => setIntroNote(e.target.value)}
+                  />
+
+                  {error && <div className="notice notice--error">{error}</div>}
+                  {successMsg && <div className="notice notice--success">{successMsg}</div>}
+
+                  <StickyCta withBottomNav>
+                    <Button
+                      type="submit"
+                      form="apply-form"
+                      variant="primary"
+                      fullWidth
+                      loading={submitting}
+                    >
+                      Apply
+                    </Button>
+                  </StickyCta>
+                </form>
+              </Card>
+            )}
+
+            {!canApply && error && <div className="notice notice--error">{error}</div>}
+            {!canApply && successMsg && (
+              <div className="notice notice--success">{successMsg}</div>
+            )}
+          </>
+        )}
+      </div>
+    </PageShell>
+  );
+}

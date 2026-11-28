@@ -1,0 +1,30 @@
+:root {
+  --bg-oat: #E6DCCF;
+  --surface-linen: #F2ECE1;
+  --surface-clay: #D6C9B8;
+  --sage-primary: #4F6D4B;
+  --sage-hover: #3E573B;
+  --sage-soft: #A8BFA3;
+  --text-charcoal: #2E2E2E;
+  --text-muted: #635E57;
+  --terracotta: #C6857E;
+  --badge-online: #C9DCE8;
+  --badge-online-text: #2A4354;
+  --badge-minor: #D4E4F7;
+  --badge-minor-text: #264366;
+  --success: #4F7A65;
+  --warning: #C8963E;
+  --danger: #B85D5D;
+
+  --r-card: 20px;
+  --r-inner: 12px;
+  --r-pill: 999px;
+  --shadow: 0 4px 16px rgba(46, 46, 46, 0.06);
+
+  --font-head: 'Poppins', sans-serif;
+  --font-body: 'Inter', sans-serif;
+
+  --nav-height-mobile: 64px;
+  --nav-height-desktop: 68px;
+  --max-width: 1120px;
+}

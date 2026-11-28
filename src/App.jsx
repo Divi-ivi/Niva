@@ -1,0 +1,177 @@
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { Applicants } from './pages/Applicants';
+import { Browse } from './pages/Browse';
+import { EditProfile } from './pages/EditProfile';
+import { FutureScope } from './pages/FutureScope';
+import { Landing } from './pages/Landing';
+import { Login } from './pages/Login';
+import { MyApplications } from './pages/MyApplications';
+import { MyTasks } from './pages/MyTasks';
+import { NotFound } from './pages/NotFound';
+import { PostTask } from './pages/PostTask';
+import { ProfileView } from './pages/ProfileView';
+import { ReviewForm } from './pages/ReviewForm';
+import { Safety } from './pages/Safety';
+import { Signup } from './pages/Signup';
+import { TaskDetail } from './pages/TaskDetail';
+import { VerifyPhone } from './pages/VerifyPhone';
+import { ProtectedRoute } from './routes/ProtectedRoute';
+import { ROLES } from './utils/constants';
+
+function ProfileIndexRedirect() {
+  const { user } = useAuth();
+  if (!user) return <Navigate to="/login" replace />;
+  return <Navigate to={`/profile/${user.uid}`} replace />;
+}
+
+export default function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <Routes>
+          {/* 1. Landing */}
+          <Route path="/" element={<Landing />} />
+
+          {/* 2. Sign Up (guest) */}
+          <Route
+            path="/signup"
+            element={
+              <ProtectedRoute guestOnly>
+                <Signup />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 3. Login (guest) */}
+          <Route
+            path="/login"
+            element={
+              <ProtectedRoute guestOnly>
+                <Login />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 4. Verify Phone */}
+          <Route
+            path="/verify-phone"
+            element={
+              <ProtectedRoute requireAuth>
+                <VerifyPhone />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 5. Browse Tasks (worker) */}
+          <Route
+            path="/tasks"
+            element={
+              <ProtectedRoute requireAuth allowedRoles={[ROLES.WORKER]}>
+                <Browse />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 9. Post a Task (poster) — must precede /tasks/:id */}
+          <Route
+            path="/tasks/new"
+            element={
+              <ProtectedRoute requireAuth allowedRoles={[ROLES.POSTER]}>
+                <PostTask />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 6. Task Detail */}
+          <Route
+            path="/tasks/:id"
+            element={
+              <ProtectedRoute requireAuth>
+                <TaskDetail />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 7. Edit Profile — must precede /profile/:id */}
+          <Route
+            path="/profile/edit"
+            element={
+              <ProtectedRoute requireAuth>
+                <EditProfile />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute requireAuth>
+                <ProfileIndexRedirect />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 8. Profile View */}
+          <Route
+            path="/profile/:id"
+            element={
+              <ProtectedRoute requireAuth>
+                <ProfileView />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 10. My Tasks (poster) */}
+          <Route
+            path="/my-tasks"
+            element={
+              <ProtectedRoute requireAuth allowedRoles={[ROLES.POSTER]}>
+                <MyTasks />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 11. Applicants (poster) */}
+          <Route
+            path="/my-tasks/:id/applicants"
+            element={
+              <ProtectedRoute requireAuth allowedRoles={[ROLES.POSTER]}>
+                <Applicants />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 12. My Applications (worker) */}
+          <Route
+            path="/my-applications"
+            element={
+              <ProtectedRoute requireAuth allowedRoles={[ROLES.WORKER]}>
+                <MyApplications />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 13. Leave a Review */}
+          <Route
+            path="/review/:taskId"
+            element={
+              <ProtectedRoute requireAuth>
+                <ReviewForm />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* 14. Safety */}
+          <Route path="/safety" element={<Safety />} />
+
+          {/* 15. Future Scope */}
+          <Route path="/future" element={<FutureScope />} />
+
+          {/* 16. 404 */}
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}
