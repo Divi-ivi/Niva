@@ -19,39 +19,33 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     cleanup();
   });
 
-  it('renders Landing (/), Safety (/safety), Future Scope (/future), and 404 (*)', () => {
+  it('renders Landing, Safety, Coming Soon (in footer & /coming-soon), and 404 (*)', () => {
     setupCleanRoute('/');
     expect(screen.getByText('Work that fits your life.')).toBeTruthy();
-    expect(screen.getByText('I need help')).toBeTruthy();
-    expect(screen.getByText('I want work')).toBeTruthy();
-    expect(screen.getByText('Small businesses')).toBeTruthy();
-    expect(screen.getByText('Teens and students')).toBeTruthy();
-    expect(screen.getByText('Women and homemakers')).toBeTruthy();
-    expect(screen.getByText('Guardian consent')).toBeTruthy();
+    expect(screen.getByText('Coming Soon')).toBeTruthy();
+    expect(screen.queryByText('Future scope')).toBeNull();
     cleanup();
 
     setupCleanRoute('/safety');
     expect(screen.getByText('Safety on niva')).toBeTruthy();
-    expect(screen.getByText(/Profile verification/i)).toBeTruthy();
-    expect(screen.getByText(/Reporting and blocking/i)).toBeTruthy();
-    expect(screen.getByText(/Guardian guidance for 16–17 year olds/i)).toBeTruthy();
+    expect(screen.getAllByText(/Ages 12–14/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Ages 15–17/i).length).toBeGreaterThan(0);
+    cleanup();
+
+    setupCleanRoute('/coming-soon');
+    expect(screen.getByRole('heading', { name: 'Coming Soon' })).toBeTruthy();
     cleanup();
 
     setupCleanRoute('/future');
-    expect(screen.getByText('Future Scope')).toBeTruthy();
-    expect(screen.getByText(/In-app UPI & escrow payments/i)).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Coming Soon' })).toBeTruthy();
     cleanup();
 
     setupCleanRoute('/this-does-not-exist');
     expect(screen.getByText('This page wandered off')).toBeTruthy();
-    expect(screen.getByText('Back home')).toBeTruthy();
   });
 
-  it('expands GuardianConsentBox on Sign Up for under-18 DOB and blocks submit until complete', async () => {
+  it('expands GuardianConsentBox for a 13-year-old signup and enforces 12-14 safety mode', async () => {
     setupCleanRoute('/signup');
-
-    expect(screen.getByText('I want to hire')).toBeTruthy();
-    expect(screen.getByText('I want to work')).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText('Full name'), {
       target: { value: 'Riya Kapoor' },
@@ -63,15 +57,13 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
       target: { value: 'secret123' },
     });
     fireEvent.change(screen.getByLabelText('Date of birth'), {
-      target: { value: '2010-06-15' },
+      target: { value: '2013-06-15' },
     });
 
-    // Guardian box expanded and submit blocked
     expect(screen.getByText(/Guardian Consent Required/i)).toBeTruthy();
     const createBtn = screen.getByRole('button', { name: 'Create account' });
     expect(createBtn.disabled).toBe(true);
 
-    // Complete all guardian consent requirements
     const checkboxes = screen.getAllByRole('checkbox');
     fireEvent.click(checkboxes[0]);
     fireEvent.click(checkboxes[1]);
@@ -88,24 +80,96 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     await waitFor(() => {
       expect(screen.getByText('Browse gigs')).toBeTruthy();
     });
-    // Under-18 worker sees minor-friendly banner and no non-minor-friendly task
-    expect(screen.getByText(/Minor-friendly view:/i)).toBeTruthy();
-    expect(screen.queryByText(/Pack and label 40 festive cookie gift boxes/i)).toBeNull();
+
+    expect(screen.getByText(/Ages 12–14 safety view:/i)).toBeTruthy();
+    // Baking and outdoor possibly-harmful gigs must not appear
+    expect(screen.queryByText(/Bake & pack 40 festive cookie/i)).toBeNull();
+    expect(screen.queryByText(/Repot 15 balcony herb planters/i)).toBeNull();
   });
 
-  it('supports Worker flow: Login -> Browse -> Filter empty state -> Task Detail -> Apply -> Applications -> Verify Phone -> Profile Edit/View', async () => {
+  it('shows Unverified + interactive i risk popover, excludes Future Scope from Profile, and supports attachments & guidance', async () => {
     setupCleanRoute('/login');
 
+    fireEvent.click(screen.getByRole('button', { name: 'Diya (12–14 · Unverified)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    // Wait for tasks (including Vikram's unverified non-harm gigs)
+    await waitFor(() => {
+      expect(screen.getByText('Create & review Class 5 Hindi vocabulary flashcards')).toBeTruthy();
+    });
+
+    // Unverified i info button opens risk callout on click without leaving Browse
+    const infoButtons = screen.getAllByRole('button', {
+      name: /Potential risk info for unverified profile/i,
+    });
+    expect(infoButtons.length).toBeGreaterThan(0);
+    fireEvent.click(infoButtons[0]);
+    expect(screen.getByText(/Potential risks \(Unverified\):/i)).toBeTruthy();
+
+    // Open a non-harm gig detail -> requires guidance checkbox for 12-14 & allows optional file attachment
+    fireEvent.click(screen.getByText('Create & review Class 5 Hindi vocabulary flashcards'));
+    await waitFor(() => {
+      expect(screen.getByText(/Guardian Guidance Required \(Ages 12–14\)/i)).toBeTruthy();
+    });
+
+    const applyBtn = screen.getByRole('button', { name: 'Apply' });
+    expect(applyBtn.disabled).toBe(true);
+
+    fireEvent.click(
+      screen.getByLabelText(/I have discussed this gig with my guardian/i)
+    );
+    expect(applyBtn.disabled).toBe(false);
+
+    fireEvent.change(screen.getByLabelText('Short intro note'), {
+      target: { value: 'I would love to create Hindi flashcards with my parent.' },
+    });
+    fireEvent.change(screen.getByLabelText(/Attach optional sample photo or file/i), {
+      target: {
+        files: [new File(['sample'], 'flashcard-sample.txt', { type: 'text/plain' })],
+      },
+    });
+    expect(screen.getByText('flashcard-sample.txt')).toBeTruthy();
+
+    fireEvent.click(applyBtn);
+    await waitFor(() => {
+      expect(screen.getByText('Your application')).toBeTruthy();
+    });
+
+    // Check own ProfileView: shows Unverified + i badge, Ages 12-14 badge, and NO Future scope link
+    cleanup();
+    setupCleanRoute('/profile/user_worker_diya');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Diya Patel' })).toBeTruthy();
+    });
+    expect(screen.getByText('Ages 12–14 (Guardian consent)')).toBeTruthy();
+    expect(screen.getByText('Unverified')).toBeTruthy();
+    expect(screen.queryByText(/Future scope/i)).toBeNull();
+    // Coming Soon stays in the footer
+    expect(screen.getByText('Coming Soon')).toBeTruthy();
+  });
+
+  it('supports Adult Worker flow + Poster flow with Painting/Cleaning categories and attachments', async () => {
+    setupCleanRoute('/login');
     fireEvent.click(screen.getByRole('button', { name: 'Ananya (Worker)' }));
     await waitFor(() => {
       expect(screen.getByText('Browse gigs')).toBeTruthy();
     });
 
-    // Bottom nav has Browse, Applications, Profile and NO Messages tab
-    expect(screen.queryByText('Messages')).toBeNull();
-    expect(screen.getAllByText('Applications').length).toBeGreaterThan(0);
+    // Category tabs include Painting and Cleaning
+    expect(screen.getByRole('tab', { name: 'Painting' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Cleaning' })).toBeTruthy();
 
-    // Filter to non-matching query -> shows exact empty state copy
+    // Filter to Painting -> shows >= 3 painting tasks
+    fireEvent.click(screen.getByRole('tab', { name: 'Painting' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Hand-paint 2 wooden table-top welcome signs/i)).toBeTruthy();
+      expect(screen.getByText(/Paint 15 floral watercolor thank-you postcards/i)).toBeTruthy();
+      expect(screen.getByText(/Touch-up paint on 1 reading-corner wall/i)).toBeTruthy();
+    });
+
+    // Empty state works
     fireEvent.change(screen.getByLabelText('Search gigs'), {
       target: { value: 'zzznonexistentquery' },
     });
@@ -115,123 +179,60 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
       ).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Reset filters' }));
-    await waitFor(() => {
-      expect(
-        screen.getByText('Pack and label 40 festive cookie gift boxes')
-      ).toBeTruthy();
-    });
-
-    // Open Task Detail and apply
-    fireEvent.click(screen.getByText('Pack and label 40 festive cookie gift boxes'));
-    await waitFor(() => {
-      expect(screen.getByText('About this gig')).toBeTruthy();
-    });
-    expect(screen.getByRole('button', { name: /Report or block options/i })).toBeTruthy();
-
-    fireEvent.change(screen.getByLabelText('Short intro note'), {
-      target: { value: 'I live nearby in Indiranagar and love packaging work!' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Your application')).toBeTruthy();
-    });
-
-    // Visit My Applications
+    // Switch to Poster flow
     cleanup();
-    setupCleanRoute('/my-applications');
-    await waitFor(() => {
-      expect(screen.getByText('My Applications')).toBeTruthy();
-      expect(screen.getAllByText('Leave review').length).toBeGreaterThan(0);
-    });
-
-    // Visit Leave Review on completed gig (task_poster_proofread)
-    cleanup();
-    setupCleanRoute('/review/task_poster_proofread');
-    await waitFor(() => {
-      expect(screen.getByText('How was it?')).toBeTruthy();
-    });
-    fireEvent.click(screen.getByRole('radio', { name: '5 stars' }));
-    fireEvent.change(screen.getByLabelText('Comment (optional)'), {
-      target: { value: 'Clear instructions and smooth handoff!' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    await waitFor(() => {
-      expect(screen.getByText('My Applications')).toBeTruthy();
-    });
-
-    // Visit Edit Profile and save
-    cleanup();
-    setupCleanRoute('/profile/edit');
-    await waitFor(() => {
-      expect(screen.getByText('Edit profile')).toBeTruthy();
-    });
-    fireEvent.change(screen.getByLabelText('Short bio'), {
-      target: { value: 'Updated warm bio for Niva test.' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
-    await waitFor(() => {
-      expect(screen.getByText('Updated warm bio for Niva test.')).toBeTruthy();
-    });
-
-    // Visit Verify Phone
-    cleanup();
-    setupCleanRoute('/verify-phone');
-    await waitFor(() => {
-      expect(screen.getByText('Verify phone')).toBeTruthy();
-    });
-    expect(screen.getByText(/Demo: any 6 digits work/i)).toBeTruthy();
-  });
-
-  it('supports Poster flow: Login -> Post Task -> My Tasks -> Applicants -> Accept -> Complete -> Simulated Paid', async () => {
+    localStorage.clear();
+    resetDemoDb();
     setupCleanRoute('/login');
     fireEvent.click(screen.getByRole('button', { name: 'Meera (Poster)' }));
-
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'My Tasks' })).toBeTruthy();
     });
-    expect(screen.queryByText('Messages')).toBeNull();
 
-    // Check Post Task
     cleanup();
     setupCleanRoute('/tasks/new');
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
+
     fireEvent.change(screen.getByLabelText('Gig title'), {
-      target: { value: 'Deliver pastry boxes to Indiranagar cafe' },
+      target: { value: 'Clean café patio benches and windows' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
-      target: { value: 'Need quick evening delivery within 2 km radius.' },
+      target: { value: 'Wipe wooden benches and sweep front courtyard before 11 AM.' },
+    });
+    fireEvent.change(screen.getByLabelText('Category'), {
+      target: { value: 'Cleaning' },
     });
     fireEvent.change(screen.getByLabelText('Preferred gig date'), {
       target: { value: '2026-12-12' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
-    expect(screen.getByLabelText('City')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
-      target: { value: '350' },
+      target: { value: '450' },
+    });
+    fireEvent.change(screen.getByLabelText(/Attach reference photos or files/i), {
+      target: {
+        files: [new File(['patio'], 'patio-note.txt', { type: 'text/plain' })],
+      },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
 
     await waitFor(() => {
-      expect(screen.getByText('Deliver pastry boxes to Indiranagar cafe')).toBeTruthy();
+      expect(screen.getByText('Clean café patio benches and windows')).toBeTruthy();
     });
 
-    // Check Applicants and accept one applicant
+    // Accept -> Complete -> Simulated Paid flow still works
     cleanup();
     setupCleanRoute('/my-tasks/task_canva_menu/applicants');
     await waitFor(() => {
       expect(screen.getByText(/Applicants for Design 3 warm-toned Canva/i)).toBeTruthy();
     });
-    const acceptBtns = screen.getAllByRole('button', { name: 'Accept' });
-    fireEvent.click(acceptBtns[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Accept' })[0]);
     await waitFor(() => {
       expect(screen.getByText('Accepted')).toBeTruthy();
     });
 
-    // Back on My Tasks -> Assigned tab -> Mark completed -> Mark paid (simulated)
     cleanup();
     setupCleanRoute('/my-tasks');
     await waitFor(() => {

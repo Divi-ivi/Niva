@@ -4,7 +4,7 @@ import { PageShell } from '../components/layout/PageShell';
 import { Avatar } from '../components/people/Avatar';
 import { RatingStars } from '../components/people/RatingStars';
 import { ReportBlockMenu } from '../components/safety/ReportBlockMenu';
-import { VerifiedBadge } from '../components/safety/VerifiedBadge';
+import { ProfileTrustBadge } from '../components/safety/VerifiedBadge';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -12,8 +12,9 @@ import { Chip } from '../components/ui/Chip';
 import { useAuth } from '../context/AuthContext';
 import { useProfile } from '../hooks/useProfile';
 import { isBlockedBetween } from '../services/safetyService';
-import { ROLES } from '../utils/constants';
+import { AGE_TIERS, ROLES } from '../utils/constants';
 import { formatDate, formatModeLabel } from '../utils/format';
+import { getUserAgeTier } from '../utils/validators';
 
 export function ProfileView() {
   const { id } = useParams();
@@ -81,9 +82,13 @@ export function ProfileView() {
               <div className="stack-sm" style={{ gap: '6px' }}>
                 <div className="row-wrap">
                   <h1>{profile.name}</h1>
-                  {profile.phoneVerified && <VerifiedBadge />}
+                  <ProfileTrustBadge verified={Boolean(profile.phoneVerified)} />
                   {profile.isMinor && (
-                    <Badge variant="minor">Under-18 (Guardian consent)</Badge>
+                    <Badge variant="minor">
+                      {getUserAgeTier(profile) === AGE_TIERS.YOUNG_MINOR
+                        ? 'Ages 12–14 (Guardian consent)'
+                        : 'Ages 15–17 (Guardian consent)'}
+                    </Badge>
                   )}
                 </div>
 
@@ -149,12 +154,6 @@ export function ProfileView() {
                   >
                     <Shield size={18} strokeWidth={2} />
                     <span>Safety guide</span>
-                  </Link>
-                  <Link
-                    to="/future"
-                    className="niva-btn niva-btn--soft niva-btn--sm"
-                  >
-                    Future scope
                   </Link>
                   <Button variant="ghost" size="sm" onClick={handleLogout}>
                     <LogOut size={18} strokeWidth={2} />

@@ -34,7 +34,9 @@ export function GuardianConsentBox({
           <h3>Guardian Consent Required (Under 18)</h3>
           <p className="text-small">
             Because you are under 18, a parent or legal guardian must approve your
-            account. Under-18 workers only see gigs marked minor-friendly.
+            account. Ages 12–14 can only do non-harm gigs with guardian guidance (never
+            cooking, baking, or electrical work); ages 15–17 receive extra guidance for
+            possibly harmful work.
           </p>
         </div>
       </div>

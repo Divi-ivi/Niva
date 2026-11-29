@@ -1,4 +1,12 @@
-import { MAX_BIO_LENGTH, MIN_AGE_YEARS } from './constants';
+import {
+  AGE_TIERS,
+  BLOCKED_ATTACHMENT_EXTENSIONS,
+  MAX_ATTACHMENT_BYTES_DEMO,
+  MAX_ATTACHMENT_BYTES_FIREBASE,
+  MAX_BIO_LENGTH,
+  MIN_AGE_YEARS,
+  RISK_LEVELS,
+} from './constants';
 
 export function calculateAge(dobString, referenceDate = new Date()) {
   if (!dobString || typeof dobString !== 'string') return null;
@@ -26,9 +34,87 @@ export function calculateAge(dobString, referenceDate = new Date()) {
   return age;
 }
 
+export function getAgeTierFromAge(age) {
+  if (age === null || typeof age !== 'number' || Number.isNaN(age)) return null;
+  if (age < 15) return AGE_TIERS.YOUNG_MINOR; // 12–14
+  if (age < 18) return AGE_TIERS.OLDER_MINOR; // 15–17
+  return AGE_TIERS.ADULT; // 18+
+}
+
+export function getAgeTierFromDob(dobString, referenceDate = new Date()) {
+  const age = calculateAge(dobString, referenceDate);
+  if (age === null) return null;
+  return getAgeTierFromAge(age);
+}
+
+export function getUserAgeTier(profile, referenceDate = new Date()) {
+  if (!profile) return null;
+  if (profile.dob) {
+    const derived = getAgeTierFromDob(profile.dob, referenceDate);
+    if (derived) return derived;
+  }
+  if (
+    profile.ageTier &&
+    Object.values(AGE_TIERS).includes(profile.ageTier)
+  ) {
+    return profile.ageTier;
+  }
+  return profile.isMinor ? AGE_TIERS.OLDER_MINOR : AGE_TIERS.ADULT;
+}
+
 export function isMinorFromDob(dobString, referenceDate = new Date()) {
   const age = calculateAge(dobString, referenceDate);
   return age !== null && age < 18;
+}
+
+export function getTaskRiskLevel(task) {
+  if (!task) return RISK_LEVELS.HARMFUL;
+  if (
+    task.riskLevel &&
+    Object.values(RISK_LEVELS).includes(task.riskLevel)
+  ) {
+    return task.riskLevel;
+  }
+  return task.minorFriendly === false
+    ? RISK_LEVELS.HARMFUL
+    : RISK_LEVELS.NON_HARM;
+}
+
+export function deriveTaskRisk({
+  hasCookingBakingOrElectrical = false,
+  hasPhysicalOrPossiblyHarmful = false,
+}) {
+  if (hasCookingBakingOrElectrical) return RISK_LEVELS.HARMFUL;
+  if (hasPhysicalOrPossiblyHarmful) return RISK_LEVELS.POSSIBLY_HARMFUL;
+  return RISK_LEVELS.NON_HARM;
+}
+
+export function canAgeTierAccessTask(ageTier, task) {
+  const risk = getTaskRiskLevel(task);
+  if (ageTier === AGE_TIERS.YOUNG_MINOR) {
+    return risk === RISK_LEVELS.NON_HARM;
+  }
+  if (ageTier === AGE_TIERS.OLDER_MINOR) {
+    return (
+      risk === RISK_LEVELS.NON_HARM ||
+      risk === RISK_LEVELS.POSSIBLY_HARMFUL
+    );
+  }
+  return true;
+}
+
+export function needsTaskGuidance(ageTier, task) {
+  const risk = getTaskRiskLevel(task);
+  if (ageTier === AGE_TIERS.YOUNG_MINOR && risk === RISK_LEVELS.NON_HARM) {
+    return true;
+  }
+  if (
+    ageTier === AGE_TIERS.OLDER_MINOR &&
+    risk === RISK_LEVELS.POSSIBLY_HARMFUL
+  ) {
+    return true;
+  }
+  return false;
 }
 
 export function validateDob(dobString, referenceDate = new Date()) {
@@ -143,4 +229,20 @@ export function validateProfileForm({ name, bio }) {
     valid: Object.keys(errors).length === 0,
     errors,
   };
+}
+
+export function validateAttachmentFile(file, isDemo = true) {
+  if (!file || !file.name) return 'Invalid file.';
+  const lower = file.name.toLowerCase();
+  if (BLOCKED_ATTACHMENT_EXTENSIONS.some((ext) => lower.endsWith(ext))) {
+    return `Executable files (${file.name}) are not allowed for safety.`;
+  }
+  const maxBytes = isDemo
+    ? MAX_ATTACHMENT_BYTES_DEMO
+    : MAX_ATTACHMENT_BYTES_FIREBASE;
+  if (file.size > maxBytes) {
+    const mb = Math.round(maxBytes / (1024 * 1024));
+    return `${file.name} exceeds the ${mb} MB attachment limit.`;
+  }
+  return '';
 }

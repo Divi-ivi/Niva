@@ -8,6 +8,8 @@ import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../hooks/useTasks';
+import { AGE_TIERS } from '../utils/constants';
+import { getUserAgeTier } from '../utils/validators';
 
 const DEFAULT_FILTERS = {
   search: '',
@@ -29,12 +31,15 @@ export function Browse() {
     filters,
   });
 
+  const ageTier = getUserAgeTier(profile);
+  const isMinor = ageTier === AGE_TIERS.YOUNG_MINOR || ageTier === AGE_TIERS.OLDER_MINOR;
+
   const activeFilterCount = [
     filters.category !== 'All',
     filters.workMode !== 'all',
     filters.city !== 'All',
     Boolean(filters.minPay),
-    Boolean(filters.minorFriendlyOnly && !profile?.isMinor),
+    Boolean(filters.minorFriendlyOnly && !isMinor),
   ].filter(Boolean).length;
 
   function resetFilters() {
@@ -51,12 +56,24 @@ export function Browse() {
           </p>
         </div>
 
-        {profile?.isMinor && (
+        {ageTier === AGE_TIERS.YOUNG_MINOR && (
           <div className="safety-callout row-wrap" role="status">
             <ShieldAlert size={20} strokeWidth={2} color="#7D2E2E" />
             <span className="text-small">
-              <strong>Minor-friendly view:</strong> Because you are under 18, only gigs
-              flagged safe for minors are shown.
+              <strong>Ages 12–14 safety view:</strong> Only non-harm gigs are shown
+              (cooking, baking, electrical, and possibly harmful tasks are blocked).
+              Guardian guidance is still needed on every gig.
+            </span>
+          </div>
+        )}
+
+        {ageTier === AGE_TIERS.OLDER_MINOR && (
+          <div className="safety-callout row-wrap" role="status">
+            <ShieldAlert size={20} strokeWidth={2} color="#7D2E2E" />
+            <span className="text-small">
+              <strong>Ages 15–17 safety view:</strong> Non-harm gigs are open to you,
+              and possibly harmful gigs include guardian guidance. Cooking, baking, and
+              electrical gigs are 18+ only.
             </span>
           </div>
         )}
@@ -99,7 +116,7 @@ export function Browse() {
         isOpen={drawerOpen}
         onClose={() => setDrawerOpen(false)}
         filters={filters}
-        isMinorWorker={Boolean(profile?.isMinor)}
+        isMinorWorker={isMinor}
         onApply={(next) => setFilters((prev) => ({ ...prev, ...next }))}
         onReset={resetFilters}
       />

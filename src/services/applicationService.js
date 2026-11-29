@@ -11,8 +11,15 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
-import { APPLICATION_STATUSES, TASK_STATUSES } from '../utils/constants';
+import { AGE_TIERS, APPLICATION_STATUSES, TASK_STATUSES } from '../utils/constants';
 import { toJsDate } from '../utils/format';
+import {
+  canAgeTierAccessTask,
+  getTaskRiskLevel,
+  getUserAgeTier,
+  needsTaskGuidance,
+} from '../utils/validators';
+import { prepareAttachments } from './attachmentService';
 import { loadDemoDb, saveDemoDb } from './demoStore';
 import { isBlockedBetween } from './safetyService';
 import { getUserProfile, getUsersMap } from './userService';
@@ -25,15 +32,40 @@ function sortNewest(list) {
   });
 }
 
-export async function applyToTask({ task, workerProfile, message }) {
+export async function applyToTask({
+  task,
+  workerProfile,
+  message,
+  attachmentFiles = [],
+  guidanceAcknowledged = false,
+}) {
   if (!workerProfile || workerProfile.role !== 'worker') {
     throw new Error('Only Workers can apply to gigs.');
   }
   if (!task || task.status !== TASK_STATUSES.OPEN) {
     throw new Error('This gig is no longer accepting applications.');
   }
-  if (workerProfile.isMinor && !task.minorFriendly) {
-    throw new Error('Under-18 workers can only apply to minor-friendly gigs.');
+
+  const ageTier = getUserAgeTier(workerProfile);
+  const risk = getTaskRiskLevel(task);
+
+  if (!canAgeTierAccessTask(ageTier, task)) {
+    if (ageTier === AGE_TIERS.YOUNG_MINOR) {
+      throw new Error(
+        'Workers aged 12–14 can only apply to non-harm gigs (no cooking, baking, electrical, or possibly harmful work).'
+      );
+    }
+    throw new Error(
+      'This gig involves cooking, baking, electrical, or adult-only hazards (18+ only).'
+    );
+  }
+
+  if (needsTaskGuidance(ageTier, task) && !guidanceAcknowledged) {
+    throw new Error(
+      ageTier === AGE_TIERS.YOUNG_MINOR
+        ? 'Please confirm guardian guidance for 12–14 age-group work before applying.'
+        : 'Please confirm safety guidance for possibly harmful work before applying.'
+    );
   }
 
   const poster = await getUserProfile(task.posterId);
@@ -47,6 +79,12 @@ export async function applyToTask({ task, workerProfile, message }) {
     throw new Error('Add a short intro note (at least 5 characters).');
   }
 
+  const attachments = await prepareAttachments(
+    workerProfile.uid,
+    'applications',
+    attachmentFiles
+  );
+
   const payload = {
     taskId: task.id,
     posterId: task.posterId,
@@ -56,6 +94,8 @@ export async function applyToTask({ task, workerProfile, message }) {
     workerRating: Number(workerProfile.ratingAvg || 0),
     workerSkills: Array.isArray(workerProfile.skills) ? workerProfile.skills : [],
     message: cleanMessage,
+    attachments,
+    guidanceAcknowledged: Boolean(guidanceAcknowledged),
     status: APPLICATION_STATUSES.PENDING,
   };
 

@@ -1,9 +1,10 @@
 import { Link } from 'react-router-dom';
+import { AttachmentList } from '../ui/AttachmentField';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
 import { Card } from '../ui/Card';
 import { Chip } from '../ui/Chip';
-import { VerifiedBadge } from '../safety/VerifiedBadge';
+import { ProfileTrustBadge } from '../safety/VerifiedBadge';
 import { Avatar } from './Avatar';
 import { RatingStars } from './RatingStars';
 
@@ -29,7 +30,7 @@ export function ApplicantCard({
           <div className="stack-sm" style={{ gap: '4px' }}>
             <div className="row-wrap">
               <strong>{application.workerName}</strong>
-              {application.workerVerified && <VerifiedBadge />}
+              <ProfileTrustBadge verified={Boolean(application.workerVerified)} />
             </div>
             <RatingStars
               value={application.workerRating}
@@ -66,6 +67,10 @@ export function ApplicantCard({
       >
         “{application.message}”
       </p>
+
+      {application.attachments?.length > 0 && (
+        <AttachmentList attachments={application.attachments} />
+      )}
 
       <div className="row-wrap">
         <Link

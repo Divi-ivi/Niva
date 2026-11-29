@@ -20,7 +20,7 @@ Short-term flexible gigs for teens, students, homemakers, and small local busine
    ```bash
    npm run dev
    ```
-   When `.env` is empty or unconfigured, Niva runs with localStorage persistence pre-seeded with 4 demo users (`meera@niva.demo`, `rohan@niva.demo`, `ananya@niva.demo`, `aarav@niva.demo` — password `demo123`) and 8 sample gigs.
+   When `.env` is empty or unconfigured, Niva runs with localStorage persistence pre-seeded with 6 demo users (`meera@niva.demo`, `rohan@niva.demo`, `vikram@niva.demo`, `ananya@niva.demo`, `aarav@niva.demo`, `diya@niva.demo` — password `demo123`) and 43 sample gigs across 14 categories.
 
 3. Run tests and production build:
    ```bash
@@ -56,4 +56,4 @@ Short-term flexible gigs for teens, students, homemakers, and small local busine
 
 - Phone verification is a **demo placeholder** (any 6-digit code works); the Verified badge does not imply government ID checks.
 - Payments are **simulated only** (`Mark paid (simulated)`); no real money moves.
-- No live chat or admin dashboard in the MVP (see `/future`).
+- No live chat or admin dashboard in the MVP (see `/coming-soon`).

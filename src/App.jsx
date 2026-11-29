@@ -165,8 +165,9 @@ export default function App() {
           {/* 14. Safety */}
           <Route path="/safety" element={<Safety />} />
 
-          {/* 15. Future Scope */}
-          <Route path="/future" element={<FutureScope />} />
+          {/* 15. Coming Soon */}
+          <Route path="/coming-soon" element={<FutureScope />} />
+          <Route path="/future" element={<Navigate to="/coming-soon" replace />} />
 
           {/* 16. 404 */}
           <Route path="*" element={<NotFound />} />

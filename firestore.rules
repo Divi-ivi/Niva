@@ -13,6 +13,14 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/tasks/$(taskId)).data;
     }
 
+    function canTierReadOrApply(user, task) {
+      return user.role == 'poster'
+        || user.ageTier == 'adult'
+        || (user.ageTier == 'older_minor' && task.riskLevel in ['non_harm', 'possibly_harmful'])
+        || (user.ageTier == 'young_minor' && task.riskLevel == 'non_harm')
+        || (!('ageTier' in user) && (user.isMinor == false || task.minorFriendly == true));
+    }
+
     // Users collection (doc ID = uid)
     match /users/{userId} {
       allow read: if isSignedIn();
@@ -23,6 +31,7 @@ service cloud.firestore {
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
         && request.resource.data.dob is string
+        && request.resource.data.ageTier in ['young_minor', 'older_minor', 'adult']
         && request.resource.data.ratingAvg == 0
         && request.resource.data.ratingCount == 0
         && (
@@ -42,6 +51,7 @@ service cloud.firestore {
           request.auth.uid == userId
           && request.resource.data.role == resource.data.role
           && request.resource.data.dob == resource.data.dob
+          && request.resource.data.ageTier == resource.data.ageTier
           && request.resource.data.isMinor == resource.data.isMinor
           && request.resource.data.ratingAvg == resource.data.ratingAvg
           && request.resource.data.ratingCount == resource.data.ratingCount
@@ -58,11 +68,7 @@ service cloud.firestore {
 
     // Tasks collection
     match /tasks/{taskId} {
-      allow read: if isSignedIn() && (
-        currentUser().role == 'poster'
-        || currentUser().isMinor == false
-        || resource.data.minorFriendly == true
-      );
+      allow read: if isSignedIn() && canTierReadOrApply(currentUser(), resource.data);
 
       allow create: if isSignedIn()
         && currentUser().role == 'poster'
@@ -73,6 +79,7 @@ service cloud.firestore {
         && request.resource.data.pay > 0
         && request.resource.data.payType in ['fixed', 'hourly']
         && request.resource.data.mode in ['online', 'offline']
+        && request.resource.data.riskLevel in ['non_harm', 'possibly_harmful', 'harmful']
         && request.resource.data.status == 'open'
         && request.resource.data.paymentStatus == 'unpaid';
 
@@ -97,10 +104,7 @@ service cloud.firestore {
         && request.resource.data.workerId == request.auth.uid
         && request.resource.data.status == 'pending'
         && getTask(request.resource.data.taskId).status == 'open'
-        && (
-          currentUser().isMinor == false
-          || getTask(request.resource.data.taskId).minorFriendly == true
-        );
+        && canTierReadOrApply(currentUser(), getTask(request.resource.data.taskId));
 
       allow update: if isSignedIn() && (
         // Worker withdraws only while pending

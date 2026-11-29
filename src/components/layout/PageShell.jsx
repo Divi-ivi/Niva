@@ -35,12 +35,12 @@ export function PageShell({
               niva MVP · Payments are simulated only; no real money moves.
               {isDemoMode ? ' · Local demo storage active.' : ''}
             </span>
-            <div className="row-wrap" style={{ gap: '16px' }}>
+            <div className="row-wrap" style={{ gap: '16px', marginLeft: 'auto' }}>
               <Link to="/safety" className="text-small">
                 Safety guide
               </Link>
-              <Link to="/future" className="text-small">
-                Future scope
+              <Link to="/coming-soon" className="text-small">
+                Coming Soon
               </Link>
             </div>
           </div>

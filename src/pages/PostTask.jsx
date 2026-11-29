@@ -2,13 +2,23 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { StickyCta } from '../components/layout/StickyCta';
+import { AttachmentField } from '../components/ui/AttachmentField';
+import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../context/AuthContext';
 import { createTask } from '../services/taskService';
-import { CATEGORIES, CITIES, PAY_TYPES, TASK_MODES } from '../utils/constants';
-import { validateTaskForm } from '../utils/validators';
+import {
+  CATEGORIES,
+  CATEGORY_DEFAULT_RISK,
+  CITIES,
+  PAY_TYPES,
+  RISK_LEVELS,
+  TASK_MODES,
+} from '../utils/constants';
+import { formatRiskLabel } from '../utils/format';
+import { deriveTaskRisk, validateTaskForm } from '../utils/validators';
 
 export function PostTask() {
   const { profile } = useAuth();
@@ -22,11 +32,25 @@ export function PostTask() {
   const [city, setCity] = useState(profile?.city || CITIES[0]);
   const [pay, setPay] = useState('');
   const [payType, setPayType] = useState('fixed');
-  const [minorFriendly, setMinorFriendly] = useState(true);
+  const [hasCookingBakingOrElectrical, setHasCookingBakingOrElectrical] = useState(false);
+  const [hasPhysicalOrPossiblyHarmful, setHasPhysicalOrPossiblyHarmful] = useState(false);
+  const [attachmentFiles, setAttachmentFiles] = useState([]);
 
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [loading, setLoading] = useState(false);
+
+  function handleCategoryChange(nextCat) {
+    setCategory(nextCat);
+    const defaultRisk = CATEGORY_DEFAULT_RISK[nextCat] || RISK_LEVELS.NON_HARM;
+    setHasCookingBakingOrElectrical(defaultRisk === RISK_LEVELS.HARMFUL);
+    setHasPhysicalOrPossiblyHarmful(defaultRisk === RISK_LEVELS.POSSIBLY_HARMFUL);
+  }
+
+  const derivedRisk = deriveTaskRisk({
+    hasCookingBakingOrElectrical,
+    hasPhysicalOrPossiblyHarmful,
+  });
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -41,7 +65,10 @@ export function PostTask() {
       city: mode === 'offline' ? city : '',
       pay,
       payType,
-      minorFriendly,
+      riskLevel: derivedRisk,
+      hasCookingBakingOrElectrical,
+      hasPhysicalOrPossiblyHarmful,
+      attachmentFiles,
     };
 
     const check = validateTaskForm(payload);
@@ -100,7 +127,7 @@ export function PostTask() {
               label="Category"
               value={category}
               error={errors.category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => handleCategoryChange(e.target.value)}
             >
               {CATEGORIES.map((c) => (
                 <option key={c} value={c}>
@@ -108,6 +135,13 @@ export function PostTask() {
                 </option>
               ))}
             </Input>
+
+            <AttachmentField
+              id="task-attachments"
+              label="Attach reference photos or files (optional)"
+              files={attachmentFiles}
+              onChange={setAttachmentFiles}
+            />
           </Card>
 
           {/* Section 2: When and where */}
@@ -198,19 +232,51 @@ export function PostTask() {
 
           {/* Section 4: Safety */}
           <Card large className="stack-sm">
-            <h2>Safety</h2>
+            <div className="row-between" style={{ flexWrap: 'wrap' }}>
+              <h2>Safety</h2>
+              <Badge
+                variant={
+                  derivedRisk === RISK_LEVELS.NON_HARM
+                    ? 'minor'
+                    : derivedRisk === RISK_LEVELS.POSSIBLY_HARMFUL
+                    ? 'pending'
+                    : 'city'
+                }
+              >
+                {formatRiskLabel(derivedRisk)}
+              </Badge>
+            </div>
+
             <label className="checkbox-row">
               <input
                 type="checkbox"
-                checked={minorFriendly}
-                onChange={(e) => setMinorFriendly(e.target.checked)}
+                checked={hasCookingBakingOrElectrical}
+                onChange={(e) => setHasCookingBakingOrElectrical(e.target.checked)}
               />
               <span>
-                <strong>Minor-friendly gig</strong> — Safe and suitable for 16–17 year
-                olds with guardian consent (e.g. online tasks or safe daytime public/shop
-                support).
+                <strong>Involves cooking, baking/heat, or electrical tools</strong> —
+                Strictly 18+ only (blocked for ages 12–14 and 15–17).
               </span>
             </label>
+
+            {!hasCookingBakingOrElectrical && (
+              <label className="checkbox-row">
+                <input
+                  type="checkbox"
+                  checked={hasPhysicalOrPossiblyHarmful}
+                  onChange={(e) => setHasPhysicalOrPossiblyHarmful(e.target.checked)}
+                />
+                <span>
+                  <strong>Possibly harmful / physical effort</strong> — E.g., outdoor
+                  errands, cleaning, or wall painting (15–17 with guidance; blocked for
+                  ages 12–14).
+                </span>
+              </label>
+            )}
+
+            <p className="text-muted">
+              Ages 12–14 only see non-harm gigs and always receive guardian guidance.
+            </p>
           </Card>
 
           {submitError && (

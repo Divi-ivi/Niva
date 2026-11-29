@@ -10,9 +10,21 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../firebase';
-import { PAYMENT_STATUSES, TASK_STATUSES } from '../utils/constants';
+import {
+  AGE_TIERS,
+  PAYMENT_STATUSES,
+  RISK_LEVELS,
+  TASK_STATUSES,
+} from '../utils/constants';
 import { toJsDate } from '../utils/format';
-import { validateTaskForm } from '../utils/validators';
+import {
+  canAgeTierAccessTask,
+  deriveTaskRisk,
+  getTaskRiskLevel,
+  getUserAgeTier,
+  validateTaskForm,
+} from '../utils/validators';
+import { prepareAttachments } from './attachmentService';
 import { loadDemoDb, saveDemoDb } from './demoStore';
 import { isBlockedBetween } from './safetyService';
 import { getUserProfile, getUsersMap } from './userService';
@@ -26,9 +38,12 @@ function sortByNewest(items) {
 }
 
 function hydrateTask(task, poster) {
-  if (!poster) return task;
+  const riskLevel = getTaskRiskLevel(task);
+  if (!poster) return { ...task, riskLevel };
   return {
     ...task,
+    riskLevel,
+    attachments: Array.isArray(task.attachments) ? task.attachments : [],
     posterName: poster.name || task.posterName,
     posterPhotoURL: poster.photoURL ?? task.posterPhotoURL ?? '',
     posterVerified: Boolean(poster.phoneVerified),
@@ -49,6 +64,25 @@ export async function createTask(posterProfile, taskInput) {
     throw new Error(firstErr || 'Please check the gig details.');
   }
 
+  const riskLevel =
+    taskInput.riskLevel &&
+    Object.values(RISK_LEVELS).includes(taskInput.riskLevel)
+      ? taskInput.riskLevel
+      : deriveTaskRisk({
+          hasCookingBakingOrElectrical: Boolean(
+            taskInput.hasCookingBakingOrElectrical
+          ),
+          hasPhysicalOrPossiblyHarmful: Boolean(
+            taskInput.hasPhysicalOrPossiblyHarmful
+          ),
+        });
+
+  const attachments = await prepareAttachments(
+    posterProfile.uid,
+    'tasks',
+    taskInput.attachmentFiles || taskInput.attachments || []
+  );
+
   const payload = {
     posterId: posterProfile.uid,
     posterName: posterProfile.name || 'Poster',
@@ -61,7 +95,9 @@ export async function createTask(posterProfile, taskInput) {
     city: taskInput.mode === 'offline' ? taskInput.city : '',
     pay: Number(taskInput.pay),
     payType: taskInput.payType || 'fixed',
-    minorFriendly: Boolean(taskInput.minorFriendly),
+    riskLevel,
+    minorFriendly: riskLevel !== RISK_LEVELS.HARMFUL,
+    attachments,
     status: TASK_STATUSES.OPEN,
     acceptedWorkerId: null,
     paymentStatus: PAYMENT_STATUSES.UNPAID,
@@ -91,6 +127,7 @@ export async function createTask(posterProfile, taskInput) {
 
 export async function getOpenTasks(currentProfile, filters = {}) {
   let rawTasks = [];
+  const ageTier = getUserAgeTier(currentProfile);
 
   if (!isFirebaseConfigured) {
     const store = loadDemoDb();
@@ -99,8 +136,12 @@ export async function getOpenTasks(currentProfile, filters = {}) {
     );
   } else {
     const constraints = [where('status', '==', TASK_STATUSES.OPEN)];
-    if (currentProfile?.role === 'worker' && currentProfile?.isMinor) {
-      constraints.push(where('minorFriendly', '==', true));
+    if (currentProfile?.role === 'worker') {
+      if (ageTier === AGE_TIERS.YOUNG_MINOR) {
+        constraints.push(where('riskLevel', '==', RISK_LEVELS.NON_HARM));
+      } else if (ageTier === AGE_TIERS.OLDER_MINOR) {
+        constraints.push(where('minorFriendly', '==', true));
+      }
     }
     const snap = await getDocs(query(collection(db, 'tasks'), ...constraints));
     rawTasks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -112,7 +153,7 @@ export async function getOpenTasks(currentProfile, filters = {}) {
     .filter((t) => {
       const poster = postersMap[t.posterId];
       if (isBlockedBetween(currentProfile, poster)) return false;
-      if (currentProfile?.role === 'worker' && currentProfile?.isMinor && !t.minorFriendly) {
+      if (currentProfile?.role === 'worker' && !canAgeTierAccessTask(ageTier, t)) {
         return false;
       }
       return true;
@@ -149,7 +190,7 @@ export async function getOpenTasks(currentProfile, filters = {}) {
   }
 
   if (minorFriendlyOnly) {
-    tasks = tasks.filter((t) => Boolean(t.minorFriendly));
+    tasks = tasks.filter((t) => getTaskRiskLevel(t) !== RISK_LEVELS.HARMFUL);
   }
 
   return sortByNewest(tasks);
@@ -169,8 +210,14 @@ export async function getTaskById(taskId, currentProfile) {
 
   if (!task) return null;
 
-  if (currentProfile?.role === 'worker' && currentProfile?.isMinor && !task.minorFriendly) {
-    return { restrictedMinor: true, id: task.id };
+  const ageTier = getUserAgeTier(currentProfile);
+  if (currentProfile?.role === 'worker' && !canAgeTierAccessTask(ageTier, task)) {
+    return {
+      restrictedMinor: true,
+      riskLevel: getTaskRiskLevel(task),
+      ageTier,
+      id: task.id,
+    };
   }
 
   const poster = await getUserProfile(task.posterId);
@@ -219,6 +266,7 @@ export async function getPosterTasks(posterId) {
 
   return sortByNewest(tasks).map((t) => ({
     ...t,
+    riskLevel: getTaskRiskLevel(t),
     applicantCount: appCounts[t.id] || 0,
   }));
 }

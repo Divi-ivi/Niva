@@ -56,10 +56,12 @@ export function Safety() {
           </div>
           <p>
             Members can verify a phone number in the app to earn a{' '}
-            <strong>Verified</strong> badge. In this MVP, phone verification is a demo
-            placeholder and does <strong>not</strong> imply government ID checks or
-            criminal background screening. Always review ratings, bio details, and past
-            reviews before committing to an offline gig.
+            <strong>Verified</strong> badge. Unverified profiles display an{' '}
+            <strong>Unverified</strong> badge with an <strong>i</strong> risk button
+            highlighting higher risk of unconfirmed contact or no-shows. In this MVP,
+            phone verification is a demo placeholder and does <strong>not</strong>{' '}
+            imply government ID checks or criminal background screening. Always review
+            ratings, bio details, and past reviews before committing to an offline gig.
           </p>
         </Card>
 
@@ -114,8 +116,8 @@ export function Safety() {
               />
             </svg>
             <div>
-              <h2>3. Guardian guidance for 16–17 year olds</h2>
-              <span className="text-muted">Extra protection for young earners</span>
+              <h2>3. Guardian guidance for ages 12–14 and 15–17</h2>
+              <span className="text-muted">Age-tiered protection for young earners</span>
             </div>
           </div>
           <ul style={{ margin: 0, paddingLeft: '20px' }} className="stack-sm">
@@ -124,14 +126,18 @@ export function Safety() {
               or guardian’s name and phone number.
             </li>
             <li>
-              Under-18 workers only see and can only apply to gigs explicitly marked{' '}
-              <strong>Minor-friendly</strong>.
+              <strong>Ages 12–14:</strong> Guardian guidance is required even on{' '}
+              <strong>non-harm</strong> work. Tasks involving cooking, baking/heat,
+              electrical equipment, or possibly harmful effort are strictly blocked.
             </li>
             <li>
-              Prefer <strong>Online</strong> gigs from home (tutoring, Canva design,
-              spreadsheet entry). For any offline neighborhood gig, choose daytime hours
-              in public or known community spaces and tell a guardian where you are
-              going.
+              <strong>Ages 15–17:</strong> Non-harm work is open; gigs marked{' '}
+              <strong>possibly harmful</strong> require reading and confirming guardian
+              safety guidance. Cooking, baking, and electrical gigs remain 18+ only.
+            </li>
+            <li>
+              When attaching optional photos or files, never upload government IDs, home
+              addresses, or financial details.
             </li>
           </ul>
         </Card>
@@ -144,8 +150,8 @@ export function Safety() {
             <PhoneCall size={18} strokeWidth={2} />
             <span>{user ? 'Back to app' : 'Create a safe account'}</span>
           </Link>
-          <Link to="/future" className="niva-btn niva-btn--outline">
-            See Future Scope
+          <Link to="/coming-soon" className="niva-btn niva-btn--outline">
+            See Coming Soon
           </Link>
         </div>
       </div>

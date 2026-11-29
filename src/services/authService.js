@@ -6,7 +6,12 @@ import {
 } from 'firebase/auth';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured } from '../firebase';
-import { isMinorFromDob, validateDob, validateGuardianConsent } from '../utils/validators';
+import { AGE_TIERS } from '../utils/constants';
+import {
+  getAgeTierFromDob,
+  validateDob,
+  validateGuardianConsent,
+} from '../utils/validators';
 import {
   loadDemoDb,
   saveDemoDb,
@@ -38,7 +43,8 @@ export async function signupUser({
     throw new Error(dobError);
   }
 
-  const isMinor = isMinorFromDob(dob);
+  const ageTier = getAgeTierFromDob(dob);
+  const isMinor = ageTier !== AGE_TIERS.ADULT;
   if (isMinor) {
     const check = validateGuardianConsent(parentalConsent || {});
     if (!check.valid) {
@@ -74,6 +80,7 @@ export async function signupUser({
       skills: [],
       workMode: 'both',
       dob,
+      ageTier,
       isMinor,
       parentalConsent: consentPayload,
       phone: '',
@@ -103,6 +110,7 @@ export async function signupUser({
     skills: [],
     workMode: 'both',
     dob,
+    ageTier,
     isMinor,
     parentalConsent: consentPayload,
     phone: '',

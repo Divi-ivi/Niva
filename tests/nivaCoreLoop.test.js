@@ -18,9 +18,13 @@ import {
   markTaskPaidSimulated,
 } from '../src/services/taskService';
 import { getUserProfile, verifyPhoneDemo } from '../src/services/userService';
+import { AGE_TIERS, CATEGORIES, RISK_LEVELS } from '../src/utils/constants';
+import { SEED_TASKS, SEED_USERS } from '../src/utils/seedData';
 import {
   calculateAge,
+  getAgeTierFromDob,
   isMinorFromDob,
+  validateAttachmentFile,
   validateDob,
   validateGuardianConsent,
   validateOtp,
@@ -44,21 +48,29 @@ function createMemoryStorage() {
   };
 }
 
-describe('Validators and under-18 age logic', () => {
-  it('computes exact calendar age around birthday boundary', () => {
-    const ref = new Date(2026, 10, 28); // Nov 28, 2026
-    expect(calculateAge('2008-11-28', ref)).toBe(18);
-    expect(isMinorFromDob('2008-11-28', ref)).toBe(false);
+describe('Validators, tiered minor age logic, and seed data', () => {
+  it('computes exact calendar age and 12-14 / 15-17 / 18+ age tiers', () => {
+    const ref = new Date(2026, 10, 29); // Nov 29, 2026
+    expect(calculateAge('2008-11-29', ref)).toBe(18);
+    expect(getAgeTierFromDob('2008-11-29', ref)).toBe(AGE_TIERS.ADULT);
+    expect(isMinorFromDob('2008-11-29', ref)).toBe(false);
 
-    expect(calculateAge('2008-11-29', ref)).toBe(17);
-    expect(isMinorFromDob('2008-11-29', ref)).toBe(true);
+    expect(calculateAge('2008-11-30', ref)).toBe(17);
+    expect(getAgeTierFromDob('2008-11-30', ref)).toBe(AGE_TIERS.OLDER_MINOR);
+    expect(isMinorFromDob('2008-11-30', ref)).toBe(true);
+
+    expect(calculateAge('2011-11-30', ref)).toBe(14);
+    expect(getAgeTierFromDob('2011-11-30', ref)).toBe(AGE_TIERS.YOUNG_MINOR);
+
+    expect(calculateAge('2014-11-29', ref)).toBe(12);
+    expect(getAgeTierFromDob('2014-11-29', ref)).toBe(AGE_TIERS.YOUNG_MINOR);
   });
 
-  it('rejects future DOB and under-13 DOB', () => {
-    const ref = new Date(2026, 10, 28);
+  it('allows age 12+, rejects under-12 and future DOB', () => {
+    const ref = new Date(2026, 10, 29);
     expect(validateDob('2028-01-01', ref)).toContain('future');
-    expect(validateDob('2016-01-01', ref)).toContain('13');
-    expect(validateDob('2010-05-10', ref)).toBe('');
+    expect(validateDob('2015-01-01', ref)).toContain('12'); // 11 yrs
+    expect(validateDob('2014-05-10', ref)).toBe(''); // 12 yrs
   });
 
   it('requires full guardian consent for minors', () => {
@@ -81,14 +93,35 @@ describe('Validators and under-18 age logic', () => {
     ).toBe(true);
   });
 
-  it('validates 6-digit demo OTP', () => {
+  it('validates 6-digit demo OTP and rejects dangerous attachment extensions', () => {
     expect(validateOtp('123456')).toBe('');
     expect(validateOtp('12345')).not.toBe('');
-    expect(validateOtp('abcdef')).not.toBe('');
+
+    expect(validateAttachmentFile({ name: 'sketch.png', size: 1024 }, true)).toBe('');
+    expect(validateAttachmentFile({ name: 'virus.exe', size: 1024 }, true)).toMatch(
+      /not allowed/i
+    );
+  });
+
+  it('seeds at least 3 open tasks for every category and mixes verified/unverified users', () => {
+    expect(CATEGORIES).toContain('Painting');
+    expect(CATEGORIES).toContain('Cleaning');
+
+    for (const cat of CATEGORIES) {
+      const openCount = SEED_TASKS.filter(
+        (t) => t.category === cat && t.status === 'open'
+      ).length;
+      expect(openCount).toBeGreaterThanOrEqual(3);
+    }
+
+    const verifiedCount = SEED_USERS.filter((u) => u.phoneVerified).length;
+    const unverifiedCount = SEED_USERS.filter((u) => !u.phoneVerified).length;
+    expect(verifiedCount).toBeGreaterThan(0);
+    expect(unverifiedCount).toBeGreaterThan(0);
   });
 });
 
-describe('Niva MVP full core loop & safety rules', () => {
+describe('Niva MVP tiered safety, attachments & core loop', () => {
   beforeEach(() => {
     globalThis.localStorage = createMemoryStorage();
     resetDemoDb();
@@ -101,7 +134,7 @@ describe('Niva MVP full core loop & safety rules', () => {
         name: 'Teen Test',
         email: 'teen@test.com',
         password: 'password123',
-        dob: '2010-06-01',
+        dob: '2013-06-01',
         parentalConsent: {
           approves: true,
           linksContact: false,
@@ -112,48 +145,85 @@ describe('Niva MVP full core loop & safety rules', () => {
     ).rejects.toThrow(/guardian/i);
   });
 
-  it('restricts under-18 workers to minor-friendly gigs only', async () => {
-    const minorAuth = await signupUser({
-      role: 'worker',
-      name: 'Riya Minor',
-      email: 'riya@test.com',
-      password: 'password123',
-      dob: '2010-06-01',
-      parentalConsent: {
-        approves: true,
-        linksContact: true,
-        guardianName: 'Sunita Minor',
-        guardianPhone: '9876543210',
-      },
-    });
-    const minorProfile = await getUserProfile(minorAuth.uid);
-    expect(minorProfile.isMinor).toBe(true);
+  it('enforces 12-14 rules: non-harm only with mandatory guidance; blocks baking/electrical/possibly_harmful', async () => {
+    const youngAuth = await loginUser({ email: 'diya@niva.demo', password: 'demo123' });
+    const youngProfile = await getUserProfile(youngAuth.uid);
+    expect(youngProfile.ageTier).toBe(AGE_TIERS.YOUNG_MINOR);
 
-    const visibleTasks = await getOpenTasks(minorProfile);
+    const visibleTasks = await getOpenTasks(youngProfile);
     expect(visibleTasks.length).toBeGreaterThan(0);
-    expect(visibleTasks.every((t) => t.minorFriendly === true)).toBe(true);
+    expect(visibleTasks.every((t) => t.riskLevel === RISK_LEVELS.NON_HARM)).toBe(true);
 
-    // Non-minor-friendly task should be restricted on direct fetch & apply
-    const restricted = await getTaskById('task_cookie_boxes', minorProfile);
-    expect(restricted.restrictedMinor).toBe(true);
+    // Cooking/baking task is blocked
+    const bakingRestricted = await getTaskById('task_cookie_boxes', youngProfile);
+    expect(bakingRestricted.restrictedMinor).toBe(true);
 
-    const adultTaskRaw = {
-      id: 'task_cookie_boxes',
-      posterId: 'user_poster_meera',
-      status: 'open',
-      minorFriendly: false,
-    };
+    // Electrical task is blocked
+    const electricRestricted = await getTaskById('task_appliance_plugs', youngProfile);
+    expect(electricRestricted.restrictedMinor).toBe(true);
+
+    // Possibly harmful outdoor task is blocked for 12-14
+    const possiblyRestricted = await getTaskById('task_garden_help', youngProfile);
+    expect(possiblyRestricted.restrictedMinor).toBe(true);
+
+    // Applying to non-harm task WITHOUT guidance acknowledgement fails
+    const nonHarmTask = await getTaskById('task_math_tutor', youngProfile);
     await expect(
       applyToTask({
-        task: adultTaskRaw,
-        workerProfile: minorProfile,
-        message: 'I want to try applying anyway.',
+        task: nonHarmTask,
+        workerProfile: youngProfile,
+        message: 'I would love to help teach math.',
+        guidanceAcknowledged: false,
       })
-    ).rejects.toThrow(/minor-friendly/i);
+    ).rejects.toThrow(/guidance/i);
+
+    // Applying WITH guidance acknowledgement succeeds
+    const app = await applyToTask({
+      task: nonHarmTask,
+      workerProfile: youngProfile,
+      message: 'My parent reviewed this and I can join online.',
+      guidanceAcknowledged: true,
+    });
+    expect(app.status).toBe('pending');
   });
 
-  it('completes the full Poster -> Worker -> Accept -> Complete -> Simulated Pay -> Review loop', async () => {
-    // 1. Poster signs up and verifies demo phone
+  it('enforces 15-17 rules: non-harm open, guidance for possibly_harmful, blocks harmful cooking/baking/electrical', async () => {
+    const olderAuth = await loginUser({ email: 'aarav@niva.demo', password: 'demo123' });
+    const olderProfile = await getUserProfile(olderAuth.uid);
+    expect(olderProfile.ageTier).toBe(AGE_TIERS.OLDER_MINOR);
+
+    const visibleTasks = await getOpenTasks(olderProfile);
+    expect(visibleTasks.some((t) => t.riskLevel === RISK_LEVELS.POSSIBLY_HARMFUL)).toBe(
+      true
+    );
+    expect(visibleTasks.some((t) => t.riskLevel === RISK_LEVELS.HARMFUL)).toBe(false);
+
+    // Harmful baking task blocked
+    const bakingRestricted = await getTaskById('task_cookie_boxes', olderProfile);
+    expect(bakingRestricted.restrictedMinor).toBe(true);
+
+    // Possibly harmful task requires guidance confirmation
+    const gardenTask = await getTaskById('task_garden_help', olderProfile);
+    expect(gardenTask.restrictedMinor).toBeUndefined();
+    await expect(
+      applyToTask({
+        task: gardenTask,
+        workerProfile: olderProfile,
+        message: 'Happy to help repot herbs.',
+        guidanceAcknowledged: false,
+      })
+    ).rejects.toThrow(/guidance/i);
+
+    const gardenApp = await applyToTask({
+      task: gardenTask,
+      workerProfile: olderProfile,
+      message: 'Reviewed safety tips with guardian and ready to help.',
+      guidanceAcknowledged: true,
+    });
+    expect(gardenApp.status).toBe('pending');
+  });
+
+  it('supports optional attachments from both sides & completes full Poster -> Worker -> Review loop', async () => {
     const posterAuth = await signupUser({
       role: 'poster',
       name: 'Kavita Shop',
@@ -168,38 +238,52 @@ describe('Niva MVP full core loop & safety rules', () => {
     );
     expect(posterProfile.phoneVerified).toBe(true);
 
-    // 2. Poster posts a task
+    const posterAttachment = new File(['hello brief'], 'brief.txt', {
+      type: 'text/plain',
+    });
+
     const newTask = await createTask(posterProfile, {
-      title: 'Make 5 Canva festival stickers',
-      description: 'Need 5 printable square sticker designs in warm colors.',
-      category: 'Design',
+      title: 'Paint 5 terracotta pots with botanical patterns',
+      description: 'Need 5 small herb pots painted neatly for our bakery shelf.',
+      category: 'Painting',
       date: '2026-12-10',
       mode: 'online',
       city: '',
       pay: 500,
       payType: 'fixed',
-      minorFriendly: true,
+      hasCookingBakingOrElectrical: false,
+      hasPhysicalOrPossiblyHarmful: false,
+      attachmentFiles: [posterAttachment],
     });
     expect(newTask.status).toBe('open');
+    expect(newTask.riskLevel).toBe(RISK_LEVELS.NON_HARM);
+    expect(newTask.attachments.length).toBe(1);
+    expect(newTask.attachments[0].name).toBe('brief.txt');
 
-    // 3. Two workers apply; one withdraws and cannot withdraw again
     const w1Auth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
     const w1 = await getUserProfile(w1Auth.uid);
     const w2Auth = await loginUser({ email: 'aarav@niva.demo', password: 'demo123' });
     const w2 = await getUserProfile(w2Auth.uid);
 
+    const workerAttachment = new File(['sample'], 'portfolio.txt', {
+      type: 'text/plain',
+    });
+
     const app1 = await applyToTask({
       task: newTask,
       workerProfile: w1,
-      message: 'Happy to design these Canva stickers today.',
+      message: 'Happy to paint these pots cleanly.',
+      attachmentFiles: [workerAttachment],
     });
+    expect(app1.attachments.length).toBe(1);
+    expect(app1.attachments[0].name).toBe('portfolio.txt');
+
     const app2 = await applyToTask({
       task: newTask,
       workerProfile: w2,
-      message: 'I can help with sticker layouts right after school.',
+      message: 'I can help with painting layouts.',
     });
 
-    // Prevent duplicate application
     await expect(
       applyToTask({
         task: newTask,
@@ -208,14 +292,10 @@ describe('Niva MVP full core loop & safety rules', () => {
       })
     ).rejects.toThrow(/already applied/i);
 
-    // Worker 2 withdraws while pending
     const withdrawn = await withdrawApplication(app2.id, w2.uid);
     expect(withdrawn.status).toBe('withdrawn');
-
-    // Cannot withdraw twice
     await expect(withdrawApplication(app2.id, w2.uid)).rejects.toThrow(/pending/i);
 
-    // 4. Poster views applicants and accepts Worker 1
     const taskApps = await getApplicationsForTask(newTask.id, posterProfile);
     expect(taskApps.some((a) => a.id === app1.id)).toBe(true);
 
@@ -227,7 +307,6 @@ describe('Niva MVP full core loop & safety rules', () => {
     expect(assignedTask.status).toBe('assigned');
     expect(assignedTask.acceptedWorkerId).toBe(w1.uid);
 
-    // 5. Cannot review before completion
     await expect(
       submitReview({
         taskId: newTask.id,
@@ -237,19 +316,17 @@ describe('Niva MVP full core loop & safety rules', () => {
       })
     ).rejects.toThrow(/completed/i);
 
-    // 6. Poster marks completed and marks paid (simulated)
     const completed = await markTaskCompleted(newTask.id, posterProfile.uid);
     expect(completed.status).toBe('completed');
 
     const paid = await markTaskPaidSimulated(newTask.id, posterProfile.uid);
     expect(paid.paymentStatus).toBe('simulated_paid');
 
-    // 7. Both sides review once and ratings update
     await submitReview({
       taskId: newTask.id,
       reviewerProfile: posterProfile,
       rating: 5,
-      comment: 'Loved the sticker designs!',
+      comment: 'Loved the painted pots!',
     });
     await submitReview({
       taskId: newTask.id,
@@ -258,7 +335,6 @@ describe('Niva MVP full core loop & safety rules', () => {
       comment: 'Very clear brief and prompt completion.',
     });
 
-    // Duplicate review blocked
     await expect(
       submitReview({
         taskId: newTask.id,
@@ -274,7 +350,6 @@ describe('Niva MVP full core loop & safety rules', () => {
     expect(updatedPoster.ratingAvg).toBe(5);
     expect(updatedPoster.ratingCount).toBe(1);
 
-    // Worker applications list reflects accepted + completed + simulated_paid
     const w1Apps = await getApplicationsForWorker(w1);
     const matching = w1Apps.find((a) => a.taskId === newTask.id);
     expect(matching.status).toBe('accepted');
@@ -299,11 +374,9 @@ describe('Niva MVP full core loop & safety rules', () => {
     await blockUser(worker.uid, poster.uid);
     worker = await getUserProfile(worker.uid);
 
-    // Worker no longer sees Meera's tasks
     const workerBrowse = await getOpenTasks(worker);
     expect(workerBrowse.some((t) => t.posterId === poster.uid)).toBe(false);
 
-    // Poster no longer sees Ananya in applicants for Meera's task
     const applicantsForMeera = await getApplicationsForTask('task_canva_menu', poster);
     expect(applicantsForMeera.some((a) => a.workerId === worker.uid)).toBe(false);
   });

@@ -6,7 +6,8 @@ import { StickyCta } from '../components/layout/StickyCta';
 import { Avatar } from '../components/people/Avatar';
 import { RatingStars } from '../components/people/RatingStars';
 import { ReportBlockMenu } from '../components/safety/ReportBlockMenu';
-import { VerifiedBadge } from '../components/safety/VerifiedBadge';
+import { ProfileTrustBadge } from '../components/safety/VerifiedBadge';
+import { AttachmentField, AttachmentList } from '../components/ui/AttachmentField';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -19,13 +20,19 @@ import {
   withdrawApplication,
 } from '../services/applicationService';
 import { getTaskById } from '../services/taskService';
-import { ROLES } from '../utils/constants';
+import { AGE_TIERS, RISK_LEVELS, ROLES } from '../utils/constants';
 import {
   formatDate,
   formatModeLabel,
   formatPay,
+  formatRiskLabel,
   formatStatusLabel,
 } from '../utils/format';
+import {
+  getTaskRiskLevel,
+  getUserAgeTier,
+  needsTaskGuidance,
+} from '../utils/validators';
 
 export function TaskDetail() {
   const { id } = useParams();
@@ -36,6 +43,8 @@ export function TaskDetail() {
   const [existingApp, setExistingApp] = useState(null);
   const [loading, setLoading] = useState(true);
   const [introNote, setIntroNote] = useState('');
+  const [attachmentFiles, setAttachmentFiles] = useState([]);
+  const [guidanceAcknowledged, setGuidanceAcknowledged] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -66,6 +75,9 @@ export function TaskDetail() {
     };
   }, [id, profile, role]);
 
+  const ageTier = getUserAgeTier(profile);
+  const requiresGuidance = task ? needsTaskGuidance(ageTier, task) : false;
+
   async function handleApply(e) {
     e.preventDefault();
     setError('');
@@ -76,9 +88,13 @@ export function TaskDetail() {
         task,
         workerProfile: profile,
         message: introNote,
+        attachmentFiles,
+        guidanceAcknowledged: requiresGuidance ? guidanceAcknowledged : true,
       });
       setExistingApp(created);
       setIntroNote('');
+      setAttachmentFiles([]);
+      setGuidanceAcknowledged(false);
       setSuccessMsg('Application sent! The poster will review your profile.');
     } catch (err) {
       setError(err.message || 'Could not apply to this gig.');
@@ -110,6 +126,14 @@ export function TaskDetail() {
     task.status === 'open' &&
     !existingApp;
 
+  const taskRisk = task ? getTaskRiskLevel(task) : RISK_LEVELS.NON_HARM;
+  const riskVariant =
+    taskRisk === RISK_LEVELS.NON_HARM
+      ? 'minor'
+      : taskRisk === RISK_LEVELS.POSSIBLY_HARMFUL
+      ? 'pending'
+      : 'city';
+
   return (
     <PageShell hasStickyCta={canApply}>
       <div className="page-narrow stack-md">
@@ -140,15 +164,16 @@ export function TaskDetail() {
             <div className="safety-callout row-wrap">
               <ShieldAlert size={20} strokeWidth={2} color="#7D2E2E" />
               <div>
-                <strong>Under-18 Safety Restriction</strong>
+                <strong>Age Safety Restriction</strong>
                 <p className="text-small">
-                  This gig is not marked minor-friendly, so under-18 workers cannot view
-                  or apply to it.
+                  {task.ageTier === AGE_TIERS.YOUNG_MINOR
+                    ? 'Workers aged 12–14 can only view and apply to non-harm gigs (no cooking, baking, electrical, or possibly harmful work).'
+                    : 'This gig involves cooking, baking, electrical, or adult-only hazards and is restricted to 18+ workers.'}
                 </p>
               </div>
             </div>
             <Link to="/tasks" className="niva-btn niva-btn--primary">
-              Back to minor-friendly gigs
+              Back to eligible gigs
             </Link>
           </Card>
         ) : task.blocked ? (
@@ -170,7 +195,7 @@ export function TaskDetail() {
                   <Badge variant={task.mode === 'online' ? 'online' : 'city'}>
                     {formatModeLabel(task.mode, task.city)}
                   </Badge>
-                  {task.minorFriendly && <Badge variant="minor">Minor-friendly</Badge>}
+                  <Badge variant={riskVariant}>{formatRiskLabel(taskRisk)}</Badge>
                   <Badge variant={task.status}>{formatStatusLabel(task.status)}</Badge>
                 </div>
 
@@ -208,9 +233,15 @@ export function TaskDetail() {
             </Card>
 
             {/* Description card */}
-            <Card large className="stack-sm">
+            <Card large className="stack-md">
               <h3>About this gig</h3>
               <p style={{ whiteSpace: 'pre-line' }}>{task.description}</p>
+              {task.attachments?.length > 0 && (
+                <div className="stack-sm">
+                  <span className="niva-label">Attached files</span>
+                  <AttachmentList attachments={task.attachments} />
+                </div>
+              )}
             </Card>
 
             {/* Poster summary card */}
@@ -220,7 +251,7 @@ export function TaskDetail() {
                 <div className="stack-sm" style={{ gap: '4px' }}>
                   <div className="row-wrap">
                     <strong>{task.posterName}</strong>
-                    {task.posterVerified && <VerifiedBadge />}
+                    <ProfileTrustBadge verified={Boolean(task.posterVerified)} />
                   </div>
                   <RatingStars
                     value={task.posterRating}
@@ -259,6 +290,9 @@ export function TaskDetail() {
                   </Badge>
                 </div>
                 <p className="text-muted">“{existingApp.message}”</p>
+                {existingApp.attachments?.length > 0 && (
+                  <AttachmentList attachments={existingApp.attachments} />
+                )}
                 <div className="row-wrap">
                   {existingApp.status === 'pending' && (
                     <Button
@@ -284,6 +318,36 @@ export function TaskDetail() {
               <Card large>
                 <form id="apply-form" className="stack-md" onSubmit={handleApply}>
                   <h3>Interested in this gig?</h3>
+
+                  {requiresGuidance && (
+                    <div className="safety-callout stack-sm">
+                      <div className="row-wrap">
+                        <ShieldAlert size={20} strokeWidth={2} color="#7D2E2E" />
+                        <strong>
+                          {ageTier === AGE_TIERS.YOUNG_MINOR
+                            ? 'Guardian Guidance Required (Ages 12–14)'
+                            : 'Safety Guidance Required (Ages 15–17)'}
+                        </strong>
+                      </div>
+                      <p className="text-small">
+                        {ageTier === AGE_TIERS.YOUNG_MINOR
+                          ? 'Even on non-harm gigs, ages 12–14 must review details with a parent or guardian and never handle cooking, baking, or electrical equipment.'
+                          : 'This gig involves physical or outdoor tasks (possibly harmful). Review it with a parent or guardian and confirm safe daytime/public precautions.'}
+                      </p>
+                      <label className="checkbox-row">
+                        <input
+                          type="checkbox"
+                          checked={guidanceAcknowledged}
+                          onChange={(e) => setGuidanceAcknowledged(e.target.checked)}
+                        />
+                        <span>
+                          I have discussed this gig with my guardian and agree to follow
+                          safety guidance.
+                        </span>
+                      </label>
+                    </div>
+                  )}
+
                   <Input
                     id="apply-note"
                     as="textarea"
@@ -292,6 +356,13 @@ export function TaskDetail() {
                     value={introNote}
                     maxLength={280}
                     onChange={(e) => setIntroNote(e.target.value)}
+                  />
+
+                  <AttachmentField
+                    id="apply-attachments"
+                    label="Attach optional sample photo or file"
+                    files={attachmentFiles}
+                    onChange={setAttachmentFiles}
                   />
 
                   {error && <div className="notice notice--error">{error}</div>}
@@ -304,6 +375,7 @@ export function TaskDetail() {
                       variant="primary"
                       fullWidth
                       loading={submitting}
+                      disabled={requiresGuidance && !guidanceAcknowledged}
                     >
                       Apply
                     </Button>

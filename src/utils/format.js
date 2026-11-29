@@ -68,3 +68,16 @@ export function formatStatusLabel(status) {
   };
   return map[status] || status;
 }
+
+export function formatFileSize(bytes) {
+  const num = Number(bytes) || 0;
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${Math.round(num / 1024)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function formatRiskLabel(riskLevel) {
+  if (riskLevel === 'non_harm') return 'Safe 12+ · Guidance';
+  if (riskLevel === 'possibly_harmful') return '15+ · Guidance';
+  return '18+ only';
+}

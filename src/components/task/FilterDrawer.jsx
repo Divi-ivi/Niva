@@ -108,7 +108,7 @@ export function FilterDrawer({
 
         {isMinorWorker ? (
           <div className="safety-callout text-small">
-            Under-18 protection active: showing minor-friendly gigs only.
+            Minor safety active: gigs are automatically filtered to match your age tier.
           </div>
         ) : (
           <label className="checkbox-row">
@@ -119,7 +119,7 @@ export function FilterDrawer({
                 setDraft({ ...draft, minorFriendlyOnly: e.target.checked })
               }
             />
-            <span>Show only minor-friendly gigs</span>
+            <span>Show only minor-eligible gigs (excludes 18+ only)</span>
           </label>
         )}
 

@@ -119,6 +119,13 @@ export function Login() {
                   <Button
                     size="sm"
                     variant="soft"
+                    onClick={() => doLogin('vikram@niva.demo', 'demo123')}
+                  >
+                    Vikram (Unverified Poster)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="soft"
                     onClick={() => doLogin('ananya@niva.demo', 'demo123')}
                   >
                     Ananya (Worker)
@@ -128,7 +135,14 @@ export function Login() {
                     variant="soft"
                     onClick={() => doLogin('aarav@niva.demo', 'demo123')}
                   >
-                    Aarav (Under 18)
+                    Aarav (15–17)
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="soft"
+                    onClick={() => doLogin('diya@niva.demo', 'demo123')}
+                  >
+                    Diya (12–14 · Unverified)
                   </Button>
                 </div>
               </div>

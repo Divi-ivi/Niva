@@ -2,6 +2,7 @@ import { Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
+import { AttachmentList } from '../components/ui/AttachmentField';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -139,6 +140,10 @@ export function MyApplications() {
                   >
                     “{app.message}”
                   </p>
+
+                  {app.attachments?.length > 0 && (
+                    <AttachmentList attachments={app.attachments} />
+                  )}
 
                   <div className="row-wrap" style={{ marginTop: 'auto' }}>
                     <Link

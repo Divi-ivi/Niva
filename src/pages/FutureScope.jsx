@@ -42,9 +42,9 @@ export function FutureScope() {
       <div className="stack-lg">
         <div className="stack-sm" style={{ gap: '6px' }}>
           <Badge variant="open" style={{ alignSelf: 'flex-start' }}>
-            Coming next
+            Roadmap
           </Badge>
-          <h1>Future Scope</h1>
+          <h1>Coming Soon</h1>
           <p className="text-muted">
             Features intentionally kept out of the solo MVP so the core hiring and
             earning loop stays fast, clear, and reliable.
