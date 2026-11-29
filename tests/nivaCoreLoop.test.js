@@ -7,7 +7,7 @@ import {
   getApplicationsForWorker,
   withdrawApplication,
 } from '../src/services/applicationService';
-import { resetDemoDb } from '../src/services/demoStore';
+import { loadDemoDb, resetDemoDb } from '../src/services/demoStore';
 import { getReviewsForUser, submitReview } from '../src/services/reviewService';
 import { blockUser, createReport } from '../src/services/safetyService';
 import {
@@ -354,6 +354,34 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
     const matching = w1Apps.find((a) => a.taskId === newTask.id);
     expect(matching.status).toBe('accepted');
     expect(matching.task.paymentStatus).toBe('simulated_paid');
+  });
+
+  it('automatically migrates legacy v1 localStorage cache to include all category seed tasks', () => {
+    localStorage.clear();
+    localStorage.setItem(
+      'niva_demo_db_v1',
+      JSON.stringify({
+        users: {
+          user_custom: { uid: 'user_custom', role: 'poster', name: 'Custom', email: 'c@test.com' },
+        },
+        tasks: {
+          task_custom: { id: 'task_custom', title: 'Custom User Gig', category: 'Painting', status: 'open' },
+        },
+        applications: {},
+        reviews: {},
+        reports: {},
+        credentials: {},
+      })
+    );
+
+    const db = loadDemoDb();
+    expect(db.tasks.task_custom).toBeTruthy();
+    for (const cat of CATEGORIES) {
+      const count = Object.values(db.tasks).filter(
+        (t) => t.category === cat && t.status === 'open'
+      ).length;
+      expect(count).toBeGreaterThanOrEqual(3);
+    }
   });
 
   it('stores reports and hides blocked users from each other lists', async () => {

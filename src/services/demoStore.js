@@ -5,8 +5,10 @@ import {
   SEED_USERS,
 } from '../utils/seedData';
 
-const STORAGE_KEY = 'niva_demo_db_v1';
+const STORAGE_KEY = 'niva_demo_db_v2';
+const LEGACY_STORAGE_KEY = 'niva_demo_db_v1';
 const AUTH_KEY = 'niva_demo_current_uid_v1';
+const SEED_VERSION = 2;
 
 const listeners = new Set();
 
@@ -41,6 +43,7 @@ function buildInitialDb() {
   });
 
   return {
+    seedVersion: SEED_VERSION,
     users,
     tasks,
     applications,
@@ -50,15 +53,81 @@ function buildInitialDb() {
   };
 }
 
+function mergeSeedIntoDb(existingDb) {
+  const db = {
+    seedVersion: SEED_VERSION,
+    users: { ...(existingDb.users || {}) },
+    tasks: { ...(existingDb.tasks || {}) },
+    applications: { ...(existingDb.applications || {}) },
+    reviews: { ...(existingDb.reviews || {}) },
+    reports: { ...(existingDb.reports || {}) },
+    credentials: { ...(existingDb.credentials || {}) },
+  };
+
+  SEED_USERS.forEach((u) => {
+    db.users[u.uid] = {
+      ...u,
+      ...(db.users[u.uid] || {}),
+      // Ensure updated seed fields (ageTier, phoneVerified mix) take effect on seed users
+      ageTier: u.ageTier,
+      phoneVerified:
+        db.users[u.uid]?.phoneVerified !== undefined
+          ? db.users[u.uid].phoneVerified
+          : u.phoneVerified,
+    };
+    db.credentials[u.email.toLowerCase()] = { uid: u.uid, password: 'demo123' };
+  });
+
+  // Backfill any seed tasks not yet present, and ensure existing seed tasks carry riskLevel
+  SEED_TASKS.forEach((t) => {
+    if (!db.tasks[t.id]) {
+      db.tasks[t.id] = { ...t };
+    } else if (!db.tasks[t.id].riskLevel) {
+      db.tasks[t.id] = {
+        ...db.tasks[t.id],
+        riskLevel: t.riskLevel,
+        minorFriendly: t.minorFriendly,
+        attachments: db.tasks[t.id].attachments || t.attachments || [],
+      };
+    }
+  });
+
+  SEED_APPLICATIONS.forEach((a) => {
+    if (!db.applications[a.id]) {
+      db.applications[a.id] = { ...a };
+    }
+  });
+
+  SEED_REVIEWS.forEach((r) => {
+    if (!db.reviews[r.id]) {
+      db.reviews[r.id] = { ...r };
+    }
+  });
+
+  return db;
+}
+
 export function loadDemoDb() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
+      const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+      if (legacyRaw) {
+        const migrated = mergeSeedIntoDb(JSON.parse(legacyRaw));
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(migrated));
+        return migrated;
+      }
       const initial = buildInitialDb();
       localStorage.setItem(STORAGE_KEY, JSON.stringify(initial));
       return initial;
     }
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    if (parsed.seedVersion !== SEED_VERSION) {
+      const upgraded = mergeSeedIntoDb(parsed);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(upgraded));
+      return upgraded;
+    }
+    return parsed;
   } catch {
     return buildInitialDb();
   }
@@ -75,6 +144,7 @@ export function saveDemoDb(db) {
 export function resetDemoDb() {
   const fresh = buildInitialDb();
   saveDemoDb(fresh);
+  localStorage.removeItem(LEGACY_STORAGE_KEY);
   localStorage.removeItem(AUTH_KEY);
   notifyDemoAuth(null);
   return fresh;
