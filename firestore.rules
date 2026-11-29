@@ -92,9 +92,14 @@ service cloud.firestore {
 
     // Applications collection (doc ID = taskId_workerId)
     match /applications/{appId} {
-      allow read: if isSignedIn() && (
+      allow get: if isSignedIn() && (
         resource == null
         || resource.data.workerId == request.auth.uid
+        || resource.data.posterId == request.auth.uid
+      );
+
+      allow list: if isSignedIn() && (
+        resource.data.workerId == request.auth.uid
         || resource.data.posterId == request.auth.uid
       );
 

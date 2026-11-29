@@ -140,7 +140,12 @@ export async function getOpenTasks(currentProfile, filters = {}) {
       if (ageTier === AGE_TIERS.YOUNG_MINOR) {
         constraints.push(where('riskLevel', '==', RISK_LEVELS.NON_HARM));
       } else if (ageTier === AGE_TIERS.OLDER_MINOR) {
-        constraints.push(where('minorFriendly', '==', true));
+        constraints.push(
+          where('riskLevel', 'in', [
+            RISK_LEVELS.NON_HARM,
+            RISK_LEVELS.POSSIBLY_HARMFUL,
+          ])
+        );
       }
     }
     const snap = await getDocs(query(collection(db, 'tasks'), ...constraints));
@@ -252,7 +257,11 @@ export async function getPosterTasks(posterId) {
       tasks.map(async (t) => {
         try {
           const appsSnap = await getDocs(
-            query(collection(db, 'applications'), where('taskId', '==', t.id))
+            query(
+              collection(db, 'applications'),
+              where('taskId', '==', t.id),
+              where('posterId', '==', posterId)
+            )
           );
           appCounts[t.id] = appsSnap.docs.filter(
             (d) => d.data().status !== 'withdrawn'

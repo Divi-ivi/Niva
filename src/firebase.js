@@ -12,8 +12,12 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID,
 };
 
+const isTestEnv =
+  import.meta.env.MODE === 'test' || Boolean(import.meta.env.VITEST);
+
 export const isFirebaseConfigured = Boolean(
-  firebaseConfig.apiKey &&
+  !isTestEnv &&
+    firebaseConfig.apiKey &&
     firebaseConfig.projectId &&
     firebaseConfig.authDomain &&
     !firebaseConfig.apiKey.includes('your-') &&

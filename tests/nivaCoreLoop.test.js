@@ -13,6 +13,7 @@ import { blockUser, createReport } from '../src/services/safetyService';
 import {
   createTask,
   getOpenTasks,
+  getPosterTasks,
   getTaskById,
   markTaskCompleted,
   markTaskPaidSimulated,
@@ -295,6 +296,9 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
     const withdrawn = await withdrawApplication(app2.id, w2.uid);
     expect(withdrawn.status).toBe('withdrawn');
     await expect(withdrawApplication(app2.id, w2.uid)).rejects.toThrow(/pending/i);
+
+    const posterTasks = await getPosterTasks(posterProfile.uid);
+    expect(posterTasks.find((t) => t.id === newTask.id)?.applicantCount).toBe(1);
 
     const taskApps = await getApplicationsForTask(newTask.id, posterProfile);
     expect(taskApps.some((a) => a.id === app1.id)).toBe(true);

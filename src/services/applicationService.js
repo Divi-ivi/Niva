@@ -141,17 +141,24 @@ export async function getApplicationForTaskAndWorker(taskId, workerId) {
 }
 
 export async function getApplicationsForTask(taskId, posterProfile) {
-  if (!taskId) return [];
+  if (!taskId || !posterProfile?.uid) return [];
 
   let apps = [];
   if (!isFirebaseConfigured) {
     const store = loadDemoDb();
     apps = Object.values(store.applications).filter(
-      (a) => a.taskId === taskId && a.status !== APPLICATION_STATUSES.WITHDRAWN
+      (a) =>
+        a.taskId === taskId &&
+        a.posterId === posterProfile.uid &&
+        a.status !== APPLICATION_STATUSES.WITHDRAWN
     );
   } else {
     const snap = await getDocs(
-      query(collection(db, 'applications'), where('taskId', '==', taskId))
+      query(
+        collection(db, 'applications'),
+        where('taskId', '==', taskId),
+        where('posterId', '==', posterProfile.uid)
+      )
     );
     apps = snap.docs
       .map((d) => ({ id: d.id, ...d.data() }))
@@ -315,7 +322,11 @@ export async function acceptApplicant({ taskId, applicationId, posterUid }) {
   }
 
   const allAppsSnap = await getDocs(
-    query(collection(db, 'applications'), where('taskId', '==', taskId))
+    query(
+      collection(db, 'applications'),
+      where('taskId', '==', taskId),
+      where('posterId', '==', posterUid)
+    )
   );
 
   const batch = writeBatch(db);
