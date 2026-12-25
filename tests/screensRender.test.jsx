@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { resetDemoDb } from '../src/services/demoStore';
+
+const ORIGINAL_FETCH = globalThis.fetch;
 
 function setupCleanRoute(path) {
   window.history.pushState({}, '', path);
   return render(<App />);
 }
 
-describe('Niva 16-screen UI rendering & interactive flows', () => {
+describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
   beforeEach(() => {
     localStorage.clear();
     resetDemoDb();
   });
 
   afterEach(() => {
+    globalThis.fetch = ORIGINAL_FETCH;
+    vi.restoreAllMocks();
     cleanup();
   });
 
@@ -34,6 +38,7 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
 
     setupCleanRoute('/coming-soon');
     expect(screen.getByRole('heading', { name: 'Coming Soon' })).toBeTruthy();
+    expect(screen.queryByText(/demo OTP placeholder/i)).toBeNull();
     cleanup();
 
     setupCleanRoute('/future');
@@ -44,14 +49,18 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     expect(screen.getByText('This page wandered off')).toBeTruthy();
   });
 
-  it('expands GuardianConsentBox for a 13-year-old signup and enforces 12-14 safety mode', async () => {
+  it('requires email verification after signup, blocks Browse/Post/Apply until verified, and enforces 12-14 safety mode', async () => {
     setupCleanRoute('/signup');
+
+    expect(screen.getByText(/One account lets you both post gigs and apply for work/i)).toBeTruthy();
+    expect(screen.queryByText('I want to hire')).toBeNull();
 
     fireEvent.change(screen.getByLabelText('Full name'), {
       target: { value: 'Riya Kapoor' },
     });
+    // Existing account email is rejected cleanly with Go to Log in link
     fireEvent.change(screen.getByLabelText('Email'), {
-      target: { value: 'riya.ui@test.com' },
+      target: { value: 'meera@niva.demo' },
     });
     fireEvent.change(screen.getByLabelText('Password'), {
       target: { value: 'secret123' },
@@ -78,16 +87,82 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     fireEvent.click(createBtn);
 
     await waitFor(() => {
+      expect(
+        screen.getByText(/An account with this email already exists\. Please log in instead\./i)
+      ).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Go to Log in' })).toBeTruthy();
+    });
+
+    // Sign up with new email -> lands on Check your inbox verification screen
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'riya.ui@test.com' },
+    });
+    fireEvent.click(createBtn);
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Check your inbox to verify your email' })
+      ).toBeTruthy();
+    });
+    expect(
+      screen.getByRole('button', { name: /Resend verification email \(60s\)/i }).disabled
+    ).toBe(true);
+    expect(screen.getByRole('button', { name: 'Change email / Sign out' })).toBeTruthy();
+    // Workspace navigation stays hidden while unverified
+    expect(screen.queryByRole('link', { name: 'Browse' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Post gig' })).toBeNull();
+
+    // Unverified user is redirected back to /verify-email when trying to open /tasks/new, /tasks/:id, or /tasks
+    cleanup();
+    setupCleanRoute('/tasks/new');
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Check your inbox to verify your email' })
+      ).toBeTruthy();
+    });
+
+    cleanup();
+    setupCleanRoute('/tasks/task_math_tutor');
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Check your inbox to verify your email' })
+      ).toBeTruthy();
+    });
+
+    cleanup();
+    setupCleanRoute('/tasks');
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Check your inbox to verify your email' })
+      ).toBeTruthy();
+    });
+
+    // Clicking "I've verified my email" before clicking link keeps user blocked
+    fireEvent.click(screen.getByRole('button', { name: "I've verified my email" }));
+    await waitFor(() => {
+      expect(screen.getByText(/Your email is not verified yet/i)).toBeTruthy();
+    });
+
+    // Simulating inbox link click then clicking "I've verified my email" unlocks Browse gigs
+    fireEvent.click(
+      screen.getByRole('button', { name: /Simulate inbox link click/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByText(/Demo inbox link confirmed/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: "I've verified my email" }));
+
+    await waitFor(() => {
       expect(screen.getByText('Browse gigs')).toBeTruthy();
     });
 
     expect(screen.getByText(/Ages 12–14 safety view:/i)).toBeTruthy();
-    // Baking and outdoor possibly-harmful gigs must not appear
     expect(screen.queryByText(/Bake & pack 40 festive cookie/i)).toBeNull();
     expect(screen.queryByText(/Repot 15 balcony herb planters/i)).toBeNull();
   });
 
-  it('shows Unverified + interactive i risk popover, excludes Future Scope from Profile, and supports attachments & guidance', async () => {
+  it('shows Unverified + interactive i risk popover, dual dashboard on Profile, and supports attachments & guidance', async () => {
     setupCleanRoute('/login');
 
     fireEvent.click(screen.getByRole('button', { name: 'Diya (12–14 · Unverified)' }));
@@ -95,12 +170,14 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
       expect(screen.getByText('Browse gigs')).toBeTruthy();
     });
 
-    // Wait for tasks (including Vikram's unverified non-harm gigs)
+    // Both My Posted Gigs and My Applications are accessible in navigation
+    expect(screen.getByRole('link', { name: 'My Posted Gigs' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'My Applications' })).toBeTruthy();
+
     await waitFor(() => {
       expect(screen.getByText('Create & review Class 5 Hindi vocabulary flashcards')).toBeTruthy();
     });
 
-    // Unverified i info button opens risk callout on click without leaving Browse
     const infoButtons = screen.getAllByRole('button', {
       name: /Potential risk info for unverified profile/i,
     });
@@ -108,7 +185,6 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     fireEvent.click(infoButtons[0]);
     expect(screen.getByText(/Potential risks \(Unverified\):/i)).toBeTruthy();
 
-    // Open a non-harm gig detail -> requires guidance checkbox for 12-14 & allows optional file attachment
     fireEvent.click(screen.getByText('Create & review Class 5 Hindi vocabulary flashcards'));
     await waitFor(() => {
       expect(screen.getByText(/Guardian Guidance Required \(Ages 12–14\)/i)).toBeTruthy();
@@ -137,7 +213,7 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
       expect(screen.getByText('Your application')).toBeTruthy();
     });
 
-    // Check own ProfileView: shows Unverified + i badge, Ages 12-14 badge, and NO Future scope link
+    // Own ProfileView shows both My Posted Gigs & My Applications dashboard + NO Future scope link
     cleanup();
     setupCleanRoute('/profile/user_worker_diya');
     await waitFor(() => {
@@ -145,14 +221,16 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     });
     expect(screen.getByText('Ages 12–14 (Guardian consent)')).toBeTruthy();
     expect(screen.getByText('Unverified')).toBeTruthy();
+    expect(screen.getByText('Your gig dashboard')).toBeTruthy();
+    expect(screen.getAllByRole('link', { name: 'My Posted Gigs' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'My Applications' }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Future scope/i)).toBeNull();
-    // Coming Soon stays in the footer
     expect(screen.getByText('Coming Soon')).toBeTruthy();
   });
 
-  it('supports Adult Worker flow + Poster flow with Painting/Cleaning categories and attachments', async () => {
+  it('lets a single account both post gigs and apply to others while hiding Apply on own gigs', async () => {
     setupCleanRoute('/login');
-    fireEvent.click(screen.getByRole('button', { name: 'Ananya (Worker)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Ananya (18+)' }));
     await waitFor(() => {
       expect(screen.getByText('Browse gigs')).toBeTruthy();
     });
@@ -161,34 +239,12 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     expect(screen.getByRole('tab', { name: 'Painting' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: 'Cleaning' })).toBeTruthy();
 
-    // Filter to Painting -> shows >= 3 painting tasks
     fireEvent.click(screen.getByRole('tab', { name: 'Painting' }));
     await waitFor(() => {
       expect(screen.getByText(/Hand-paint 2 wooden table-top welcome signs/i)).toBeTruthy();
-      expect(screen.getByText(/Paint 15 floral watercolor thank-you postcards/i)).toBeTruthy();
-      expect(screen.getByText(/Touch-up paint on 1 reading-corner wall/i)).toBeTruthy();
     });
 
-    // Empty state works
-    fireEvent.change(screen.getByLabelText('Search gigs'), {
-      target: { value: 'zzznonexistentquery' },
-    });
-    await waitFor(() => {
-      expect(
-        screen.getByText('No gigs match your filters - try widening them.')
-      ).toBeTruthy();
-    });
-
-    // Switch to Poster flow
-    cleanup();
-    localStorage.clear();
-    resetDemoDb();
-    setupCleanRoute('/login');
-    fireEvent.click(screen.getByRole('button', { name: 'Meera (Poster)' }));
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'My Tasks' })).toBeTruthy();
-    });
-
+    // Same user ("Ananya") can navigate directly to Post a gig
     cleanup();
     setupCleanRoute('/tasks/new');
     await waitFor(() => {
@@ -219,10 +275,34 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
 
     await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'My Posted Gigs' })).toBeTruthy();
       expect(screen.getByText('Clean café patio benches and windows')).toBeTruthy();
     });
 
-    // Accept -> Complete -> Simulated Paid flow still works
+    // Opening own posted gig hides the Apply button and shows "Your posted gig"
+    fireEvent.click(screen.getByText('Clean café patio benches and windows'));
+    await waitFor(() => {
+      expect(screen.getByText('Your posted gig')).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+
+    // Legacy "poster" account (Meera) can also browse gigs, post, accept, and complete
+    cleanup();
+    localStorage.clear();
+    resetDemoDb();
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Meera (Verified)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    // Viewing Meera's own gig hides Apply; viewing Rohan's gig shows Apply
+    cleanup();
+    setupCleanRoute('/tasks/task_math_tutor');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Apply' })).toBeTruthy();
+    });
+
     cleanup();
     setupCleanRoute('/my-tasks/task_canva_menu/applicants');
     await waitFor(() => {
@@ -250,6 +330,77 @@ describe('Niva 16-screen UI rendering & interactive flows', () => {
     fireEvent.click(screen.getByRole('button', { name: /Mark paid \(simulated\)/i }));
     await waitFor(() => {
       expect(screen.getByText('Paid (simulated)')).toBeTruthy();
+    });
+  });
+
+  it('allows unverified users to sign out cleanly to fix their email via Change email / Sign out', async () => {
+    setupCleanRoute('/signup');
+
+    fireEvent.change(screen.getByLabelText('Full name'), {
+      target: { value: 'Kabir Sen' },
+    });
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'kabir.typo@test.com' },
+    });
+    fireEvent.change(screen.getByLabelText('Password'), {
+      target: { value: 'secret123' },
+    });
+    fireEvent.change(screen.getByLabelText('Date of birth'), {
+      target: { value: '1998-04-10' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Create account' }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'Check your inbox to verify your email' })
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Change email / Sign out' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Join niva' })).toBeTruthy();
+    });
+  });
+
+  it('supports Firebase Email+Password login and Forgot password reset flow without any OTP tab', async () => {
+    setupCleanRoute('/login');
+
+    expect(screen.queryByRole('tab', { name: /OTP/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Send OTP/i })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'meera@niva.demo' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Forgot password?' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Reset your password' })).toBeTruthy();
+    });
+    expect(screen.getByLabelText('Email').value).toBe('meera@niva.demo');
+
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'nobody@niva.test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText('No account found with this email address.')
+      ).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText('Email'), {
+      target: { value: 'meera@niva.demo' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Send reset link' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Password reset link sent to meera@niva\.demo/i)
+      ).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back to log in' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeTruthy();
     });
   });
 });

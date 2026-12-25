@@ -100,7 +100,7 @@ export function MyTasks() {
       <div className="stack-lg">
         <div className="row-between" style={{ flexWrap: 'wrap' }}>
           <div className="stack-sm" style={{ gap: '4px' }}>
-            <h1>My Tasks</h1>
+            <h1>My Posted Gigs</h1>
             <p className="text-muted">
               Track applicants, mark gigs completed, and leave reviews.
             </p>

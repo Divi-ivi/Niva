@@ -5,6 +5,15 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function hasUserDoc() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
     function currentUser() {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
@@ -13,28 +22,34 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/tasks/$(taskId)).data;
     }
 
+    function taskRisk(task) {
+      return ('riskLevel' in task) ? task.riskLevel
+        : (('minorFriendly' in task && task.minorFriendly == false) ? 'harmful' : 'non_harm');
+    }
+
     function canTierReadOrApply(user, task) {
-      return user.role == 'poster'
-        || user.ageTier == 'adult'
-        || (user.ageTier == 'older_minor' && task.riskLevel in ['non_harm', 'possibly_harmful'])
-        || (user.ageTier == 'young_minor' && task.riskLevel == 'non_harm')
-        || (!('ageTier' in user) && (user.isMinor == false || task.minorFriendly == true));
+      let risk = taskRisk(task);
+      return user.ageTier == 'adult'
+        || (user.ageTier == 'older_minor' && risk in ['non_harm', 'possibly_harmful'])
+        || (user.ageTier == 'young_minor' && risk == 'non_harm')
+        || (!('ageTier' in user) && (!('isMinor' in user) || user.isMinor == false || risk != 'harmful'));
     }
 
     // Users collection (doc ID = uid)
     match /users/{userId} {
-      allow read: if isSignedIn();
+      allow get, list: if isSignedIn();
 
       allow create: if isSignedIn()
         && request.auth.uid == userId
-        && request.resource.data.role in ['poster', 'worker']
+        && (!('role' in request.resource.data) || request.resource.data.role in ['member', 'poster', 'worker'])
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
-        && request.resource.data.dob is string
-        && request.resource.data.ageTier in ['young_minor', 'older_minor', 'adult']
-        && request.resource.data.ratingAvg == 0
-        && request.resource.data.ratingCount == 0
+        && (!('dob' in request.resource.data) || request.resource.data.dob is string)
+        && (!('ageTier' in request.resource.data) || request.resource.data.ageTier in ['young_minor', 'older_minor', 'adult'])
+        && (!('ratingAvg' in request.resource.data) || request.resource.data.ratingAvg == 0)
+        && (!('ratingCount' in request.resource.data) || request.resource.data.ratingCount == 0)
         && (
+          !('isMinor' in request.resource.data) ||
           request.resource.data.isMinor == false ||
           (
             request.resource.data.parentalConsent is map
@@ -46,17 +61,18 @@ service cloud.firestore {
           )
         );
 
-      allow update: if isSignedIn() && (
+      allow update: if isSignedIn() && resource != null && (
         (
           request.auth.uid == userId
-          && request.resource.data.role == resource.data.role
-          && request.resource.data.dob == resource.data.dob
-          && request.resource.data.ageTier == resource.data.ageTier
-          && request.resource.data.isMinor == resource.data.isMinor
-          && request.resource.data.ratingAvg == resource.data.ratingAvg
-          && request.resource.data.ratingCount == resource.data.ratingCount
+          && (!('role' in resource.data) || !('role' in request.resource.data) || request.resource.data.role == resource.data.role)
+          && (!('dob' in resource.data) || !('dob' in request.resource.data) || request.resource.data.dob == resource.data.dob)
+          && (!('ageTier' in resource.data) || !('ageTier' in request.resource.data) || request.resource.data.ageTier == resource.data.ageTier)
+          && (!('isMinor' in resource.data) || !('isMinor' in request.resource.data) || request.resource.data.isMinor == resource.data.isMinor)
+          && (!('ratingAvg' in resource.data) || !('ratingAvg' in request.resource.data) || request.resource.data.ratingAvg == resource.data.ratingAvg)
+          && (!('ratingCount' in resource.data) || !('ratingCount' in request.resource.data) || request.resource.data.ratingCount == resource.data.ratingCount)
         ) || (
-          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingAvg', 'ratingCount'])
+          isVerifiedUser()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingAvg', 'ratingCount'])
           && request.resource.data.ratingCount == resource.data.ratingCount + 1
           && request.resource.data.ratingAvg >= 1
           && request.resource.data.ratingAvg <= 5
@@ -66,12 +82,11 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // Tasks collection
+    // Tasks collection (gigs) — email verification required for Browse, Post, and Update
     match /tasks/{taskId} {
-      allow read: if isSignedIn() && canTierReadOrApply(currentUser(), resource.data);
+      allow read: if isVerifiedUser();
 
-      allow create: if isSignedIn()
-        && currentUser().role == 'poster'
+      allow create: if isVerifiedUser()
         && request.resource.data.posterId == request.auth.uid
         && request.resource.data.title is string
         && request.resource.data.title.size() >= 3
@@ -83,35 +98,36 @@ service cloud.firestore {
         && request.resource.data.status == 'open'
         && request.resource.data.paymentStatus == 'unpaid';
 
-      allow update: if isSignedIn()
+      allow update: if isVerifiedUser()
         && resource.data.posterId == request.auth.uid
         && request.resource.data.posterId == resource.data.posterId;
 
       allow delete: if false;
     }
 
-    // Applications collection (doc ID = taskId_workerId)
+    // Applications collection (doc ID = taskId_workerId) — email verification required
     match /applications/{appId} {
-      allow get: if isSignedIn() && (
+      allow get: if isVerifiedUser() && (
         resource == null
         || resource.data.workerId == request.auth.uid
         || resource.data.posterId == request.auth.uid
       );
 
-      allow list: if isSignedIn() && (
+      allow list: if isVerifiedUser() && (
         resource.data.workerId == request.auth.uid
         || resource.data.posterId == request.auth.uid
       );
 
-      allow create: if isSignedIn()
+      allow create: if isVerifiedUser()
         && appId == request.resource.data.taskId + '_' + request.auth.uid
-        && currentUser().role == 'worker'
         && request.resource.data.workerId == request.auth.uid
+        && request.resource.data.posterId == getTask(request.resource.data.taskId).posterId
+        && request.auth.uid != getTask(request.resource.data.taskId).posterId
         && request.resource.data.status == 'pending'
         && getTask(request.resource.data.taskId).status == 'open'
-        && canTierReadOrApply(currentUser(), getTask(request.resource.data.taskId));
+        && (!hasUserDoc() || canTierReadOrApply(currentUser(), getTask(request.resource.data.taskId)));
 
-      allow update: if isSignedIn() && (
+      allow update: if isVerifiedUser() && (
         // Worker withdraws only while pending
         (
           request.auth.uid == resource.data.workerId
@@ -133,9 +149,9 @@ service cloud.firestore {
 
     // Reviews collection (doc ID = taskId_reviewerId)
     match /reviews/{reviewId} {
-      allow read: if isSignedIn();
+      allow read: if isVerifiedUser();
 
-      allow create: if isSignedIn()
+      allow create: if isVerifiedUser()
         && reviewId == request.resource.data.taskId + '_' + request.auth.uid
         && request.resource.data.reviewerId == request.auth.uid
         && request.resource.data.rating is number
@@ -157,7 +173,7 @@ service cloud.firestore {
 
     // Reports collection (reviewed manually in Firebase Console)
     match /reports/{reportId} {
-      allow create: if isSignedIn()
+      allow create: if isVerifiedUser()
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.status == 'new'
         && request.resource.data.reason is string

@@ -6,11 +6,11 @@ export function VerifiedBadge({ showDemoHint = false }) {
   return (
     <Badge
       variant="verified"
-      title="Phone verified using demo placeholder (does not imply government ID check)"
-      aria-label="Phone verified (demo placeholder)"
+      title="Email verified (does not imply government ID check)"
+      aria-label="Verified account"
     >
       <ShieldCheck size={16} strokeWidth={2} aria-hidden="true" />
-      <span>{showDemoHint ? 'Verified (demo phone)' : 'Verified'}</span>
+      <span>{showDemoHint ? 'Verified (email)' : 'Verified'}</span>
     </Badge>
   );
 }
@@ -59,7 +59,7 @@ export function UnverifiedBadge({ stopLinkNavigation = false }) {
         >
           <strong style={{ color: '#7D2E2E' }}>Potential risks (Unverified):</strong>
           <p className="text-small" style={{ marginTop: '4px' }}>
-            Phone contact is not verified yet. This carries higher risk of no-shows or
+            Email is not verified yet. This carries higher risk of no-shows or
             unconfirmed identity. Check ratings, never share personal IDs/bank info, and
             prefer online or daytime public gigs.
           </p>

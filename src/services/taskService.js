@@ -9,7 +9,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../firebase';
+import { auth, db, isFirebaseConfigured, shouldUseFirestore } from '../firebase';
 import {
   AGE_TIERS,
   PAYMENT_STATUSES,
@@ -54,8 +54,11 @@ function hydrateTask(task, poster) {
 }
 
 export async function createTask(posterProfile, taskInput) {
-  if (!posterProfile || posterProfile.role !== 'poster') {
-    throw new Error('Only Posters can post new gigs.');
+  if (!posterProfile?.uid) {
+    throw new Error('Please log in to post a gig.');
+  }
+  if (isFirebaseConfigured && !auth?.currentUser?.emailVerified) {
+    throw new Error('Please verify your email address before posting a gig.');
   }
 
   const { valid, errors } = validateTaskForm(taskInput);
@@ -103,7 +106,7 @@ export async function createTask(posterProfile, taskInput) {
     paymentStatus: PAYMENT_STATUSES.UNPAID,
   };
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const id = `task_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const record = {
@@ -129,24 +132,22 @@ export async function getOpenTasks(currentProfile, filters = {}) {
   let rawTasks = [];
   const ageTier = getUserAgeTier(currentProfile);
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     rawTasks = Object.values(store.tasks).filter(
       (t) => t.status === TASK_STATUSES.OPEN
     );
   } else {
     const constraints = [where('status', '==', TASK_STATUSES.OPEN)];
-    if (currentProfile?.role === 'worker') {
-      if (ageTier === AGE_TIERS.YOUNG_MINOR) {
-        constraints.push(where('riskLevel', '==', RISK_LEVELS.NON_HARM));
-      } else if (ageTier === AGE_TIERS.OLDER_MINOR) {
-        constraints.push(
-          where('riskLevel', 'in', [
-            RISK_LEVELS.NON_HARM,
-            RISK_LEVELS.POSSIBLY_HARMFUL,
-          ])
-        );
-      }
+    if (ageTier === AGE_TIERS.YOUNG_MINOR) {
+      constraints.push(where('riskLevel', '==', RISK_LEVELS.NON_HARM));
+    } else if (ageTier === AGE_TIERS.OLDER_MINOR) {
+      constraints.push(
+        where('riskLevel', 'in', [
+          RISK_LEVELS.NON_HARM,
+          RISK_LEVELS.POSSIBLY_HARMFUL,
+        ])
+      );
     }
     const snap = await getDocs(query(collection(db, 'tasks'), ...constraints));
     rawTasks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -158,7 +159,11 @@ export async function getOpenTasks(currentProfile, filters = {}) {
     .filter((t) => {
       const poster = postersMap[t.posterId];
       if (isBlockedBetween(currentProfile, poster)) return false;
-      if (currentProfile?.role === 'worker' && !canAgeTierAccessTask(ageTier, t)) {
+      if (
+        currentProfile &&
+        t.posterId !== currentProfile.uid &&
+        !canAgeTierAccessTask(ageTier, t)
+      ) {
         return false;
       }
       return true;
@@ -205,7 +210,7 @@ export async function getTaskById(taskId, currentProfile) {
   if (!taskId) return null;
 
   let task = null;
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     task = store.tasks[taskId] ? { ...store.tasks[taskId] } : null;
   } else {
@@ -216,7 +221,11 @@ export async function getTaskById(taskId, currentProfile) {
   if (!task) return null;
 
   const ageTier = getUserAgeTier(currentProfile);
-  if (currentProfile?.role === 'worker' && !canAgeTierAccessTask(ageTier, task)) {
+  if (
+    currentProfile &&
+    task.posterId !== currentProfile.uid &&
+    !canAgeTierAccessTask(ageTier, task)
+  ) {
     return {
       restrictedMinor: true,
       riskLevel: getTaskRiskLevel(task),
@@ -239,7 +248,7 @@ export async function getPosterTasks(posterId) {
   let tasks = [];
   let appCounts = {};
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     tasks = Object.values(store.tasks).filter((t) => t.posterId === posterId);
     Object.values(store.applications).forEach((app) => {
@@ -283,7 +292,7 @@ export async function getPosterTasks(posterId) {
 export async function markTaskCompleted(taskId, posterUid) {
   if (!taskId || !posterUid) throw new Error('Invalid gig reference.');
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const task = store.tasks[taskId];
     if (!task) throw new Error('Gig not found.');
@@ -311,7 +320,7 @@ export async function markTaskCompleted(taskId, posterUid) {
 export async function markTaskPaidSimulated(taskId, posterUid) {
   if (!taskId || !posterUid) throw new Error('Invalid gig reference.');
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const task = store.tasks[taskId];
     if (!task) throw new Error('Gig not found.');

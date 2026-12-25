@@ -1,4 +1,5 @@
 export const ROLES = {
+  MEMBER: 'member',
   POSTER: 'poster',
   WORKER: 'worker',
 };

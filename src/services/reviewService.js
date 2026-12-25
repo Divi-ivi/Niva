@@ -9,7 +9,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../firebase';
+import { db, shouldUseFirestore } from '../firebase';
 import { TASK_STATUSES } from '../utils/constants';
 import { toJsDate } from '../utils/format';
 import { loadDemoDb, saveDemoDb } from './demoStore';
@@ -19,7 +19,7 @@ export async function getReviewByTaskAndReviewer(taskId, reviewerId) {
   if (!taskId || !reviewerId) return null;
   const reviewId = `${taskId}_${reviewerId}`;
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     return store.reviews[reviewId] ? { ...store.reviews[reviewId] } : null;
   }
@@ -38,7 +38,7 @@ export async function submitReview({ taskId, reviewerProfile, rating, comment })
   }
 
   let task = null;
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     task = store.tasks[taskId] ? { ...store.tasks[taskId] } : null;
   } else {
@@ -65,7 +65,7 @@ export async function submitReview({ taskId, reviewerProfile, rating, comment })
   const reviewId = `${taskId}_${reviewerProfile.uid}`;
   const cleanComment = (comment || '').trim().slice(0, 500);
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     if (store.reviews[reviewId]) {
       throw new Error('You have already reviewed this gig.');
@@ -143,7 +143,7 @@ export async function getReviewsForUser(userId) {
   if (!userId) return [];
 
   let reviews = [];
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     reviews = Object.values(store.reviews).filter((r) => r.revieweeId === userId);
   } else {

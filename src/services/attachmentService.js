@@ -1,5 +1,5 @@
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { isFirebaseConfigured, storage } from '../firebase';
+import { shouldUseFirestore, storage } from '../firebase';
 import { MAX_ATTACHMENTS } from '../utils/constants';
 import { validateAttachmentFile } from '../utils/validators';
 
@@ -82,10 +82,11 @@ export async function prepareAttachments(uid, scope, files = []) {
       continue;
     }
 
-    const err = validateAttachmentFile(file, !isFirebaseConfigured);
+    const useFirebaseStorage = shouldUseFirestore();
+    const err = validateAttachmentFile(file, !useFirebaseStorage);
     if (err) throw new Error(err);
 
-    if (isFirebaseConfigured) {
+    if (useFirebaseStorage) {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_');
       const storageRef = ref(
         storage,

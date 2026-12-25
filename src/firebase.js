@@ -36,4 +36,8 @@ if (isFirebaseConfigured) {
   storage = getStorage(app);
 }
 
+export function shouldUseFirestore() {
+  return Boolean(isFirebaseConfigured && auth?.currentUser);
+}
+
 export { app, auth, db, storage };

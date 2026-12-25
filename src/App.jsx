@@ -17,7 +17,6 @@ import { Signup } from './pages/Signup';
 import { TaskDetail } from './pages/TaskDetail';
 import { VerifyPhone } from './pages/VerifyPhone';
 import { ProtectedRoute } from './routes/ProtectedRoute';
-import { ROLES } from './utils/constants';
 
 function ProfileIndexRedirect() {
   const { user } = useAuth();
@@ -53,31 +52,39 @@ export default function App() {
             }
           />
 
-          {/* 4. Verify Phone */}
+          {/* 4. Verify Account Email */}
           <Route
             path="/verify-phone"
             element={
-              <ProtectedRoute requireAuth>
+              <ProtectedRoute requireAuth requireVerifiedEmail={false}>
+                <VerifyPhone />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/verify-email"
+            element={
+              <ProtectedRoute requireAuth requireVerifiedEmail={false}>
                 <VerifyPhone />
               </ProtectedRoute>
             }
           />
 
-          {/* 5. Browse Tasks (worker) */}
+          {/* 5. Browse Tasks */}
           <Route
             path="/tasks"
             element={
-              <ProtectedRoute requireAuth allowedRoles={[ROLES.WORKER]}>
+              <ProtectedRoute requireAuth>
                 <Browse />
               </ProtectedRoute>
             }
           />
 
-          {/* 9. Post a Task (poster) — must precede /tasks/:id */}
+          {/* 9. Post a Task — must precede /tasks/:id */}
           <Route
             path="/tasks/new"
             element={
-              <ProtectedRoute requireAuth allowedRoles={[ROLES.POSTER]}>
+              <ProtectedRoute requireAuth>
                 <PostTask />
               </ProtectedRoute>
             }
@@ -122,31 +129,31 @@ export default function App() {
             }
           />
 
-          {/* 10. My Tasks (poster) */}
+          {/* 10. My Posted Gigs */}
           <Route
             path="/my-tasks"
             element={
-              <ProtectedRoute requireAuth allowedRoles={[ROLES.POSTER]}>
+              <ProtectedRoute requireAuth>
                 <MyTasks />
               </ProtectedRoute>
             }
           />
 
-          {/* 11. Applicants (poster) */}
+          {/* 11. Applicants */}
           <Route
             path="/my-tasks/:id/applicants"
             element={
-              <ProtectedRoute requireAuth allowedRoles={[ROLES.POSTER]}>
+              <ProtectedRoute requireAuth>
                 <Applicants />
               </ProtectedRoute>
             }
           />
 
-          {/* 12. My Applications (worker) */}
+          {/* 12. My Applications */}
           <Route
             path="/my-applications"
             element={
-              <ProtectedRoute requireAuth allowedRoles={[ROLES.WORKER]}>
+              <ProtectedRoute requireAuth>
                 <MyApplications />
               </ProtectedRoute>
             }

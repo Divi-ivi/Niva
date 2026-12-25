@@ -9,8 +9,8 @@ export function PageShell({
   hideBottomNav = false,
   showFooter = true,
 }) {
-  const { user, role, isDemoMode } = useAuth();
-  const hasBottomNav = Boolean(user && role && !hideBottomNav);
+  const { user, isDemoMode } = useAuth();
+  const hasBottomNav = Boolean(user && !hideBottomNav);
 
   const mainClasses = [
     'page-main',

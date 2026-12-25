@@ -1,4 +1,14 @@
-import { Edit3, LogOut, MapPin, Phone, Shield } from 'lucide-react';
+import {
+  Briefcase,
+  ClipboardList,
+  Edit3,
+  FilePlus2,
+  LogOut,
+  MapPin,
+  Phone,
+  Search,
+  Shield,
+} from 'lucide-react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { Avatar } from '../components/people/Avatar';
@@ -10,23 +20,47 @@ import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Chip } from '../components/ui/Chip';
 import { useAuth } from '../context/AuthContext';
+import { useApplications } from '../hooks/useApplications';
 import { useProfile } from '../hooks/useProfile';
+import { useTasks } from '../hooks/useTasks';
 import { isBlockedBetween } from '../services/safetyService';
-import { AGE_TIERS, ROLES } from '../utils/constants';
+import { AGE_TIERS, APPLICATION_STATUSES } from '../utils/constants';
 import { formatDate, formatModeLabel } from '../utils/format';
 import { getUserAgeTier } from '../utils/validators';
 
 export function ProfileView() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, profile: myProfile, logout } = useAuth();
+  const { user, profile: myProfile, refreshProfile, logout } = useAuth();
 
   const targetId = id || user?.uid;
   const isOwnProfile = Boolean(user && targetId === user.uid);
-  const { profile, reviews, loading, error } = useProfile(targetId);
+  const { profile, reviews, loading, error } = useProfile(targetId, {
+    ensureForAuthUser: isOwnProfile ? user : null,
+    onProfileEnsured: isOwnProfile ? () => refreshProfile(user?.uid) : null,
+  });
+
+  const { tasks: postedTasks } = useTasks({
+    mode: 'poster',
+    profile: isOwnProfile ? myProfile : null,
+  });
+  const { applications: myApplications } = useApplications({
+    mode: 'worker',
+    profile: isOwnProfile ? myProfile : null,
+  });
 
   const isBlocked = !isOwnProfile && isBlockedBetween(myProfile, profile);
-  const fallbackHome = myProfile?.role === ROLES.POSTER ? '/my-tasks' : '/tasks';
+
+  const totalApplicants = postedTasks.reduce(
+    (sum, t) => sum + Number(t.applicantCount || 0),
+    0
+  );
+  const pendingApps = myApplications.filter(
+    (a) => a.status === APPLICATION_STATUSES.PENDING
+  ).length;
+  const acceptedApps = myApplications.filter(
+    (a) => a.status === APPLICATION_STATUSES.ACCEPTED
+  ).length;
 
   async function handleLogout() {
     await logout();
@@ -42,14 +76,24 @@ export function ProfileView() {
           </Card>
         ) : error ? (
           <div className="notice notice--error">{error}</div>
-        ) : !profile || isBlocked ? (
+        ) : isBlocked ? (
+          <Card large className="stack-md">
+            <h2>Profile hidden</h2>
+            <p className="text-muted">
+              This profile is hidden by block settings.
+            </p>
+            <Link to="/tasks" className="niva-btn niva-btn--outline">
+              Browse gigs
+            </Link>
+          </Card>
+        ) : !profile ? (
           <Card large className="stack-md">
             <h2>Profile unavailable</h2>
             <p className="text-muted">
-              This profile could not be loaded or is hidden by block settings.
+              This profile document could not be found.
             </p>
-            <Link to="/" className="niva-btn niva-btn--outline">
-              Go home
+            <Link to="/tasks" className="niva-btn niva-btn--outline">
+              Browse gigs
             </Link>
           </Card>
         ) : (
@@ -74,7 +118,7 @@ export function ProfileView() {
                   <ReportBlockMenu
                     targetUserId={profile.uid}
                     targetName={profile.name}
-                    onBlocked={() => navigate(fallbackHome, { replace: true })}
+                    onBlocked={() => navigate('/tasks', { replace: true })}
                   />
                 )}
               </div>
@@ -97,8 +141,8 @@ export function ProfileView() {
                     value={profile.ratingAvg}
                     count={profile.ratingCount}
                   />
-                  <span className="text-muted" style={{ textTransform: 'capitalize' }}>
-                    {profile.role}
+                  <span className="text-muted">
+                    Niva Member · Can post &amp; apply
                   </span>
                 </div>
               </div>
@@ -134,6 +178,86 @@ export function ProfileView() {
               </p>
             </Card>
 
+            {/* Own activity dashboard: My Posted Gigs + My Applications */}
+            {isOwnProfile && (
+              <Card large className="stack-md">
+                <h3>Your gig dashboard</h3>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: '12px',
+                  }}
+                >
+                  <div
+                    className="stack-sm"
+                    style={{
+                      background: 'var(--bg-oat)',
+                      borderRadius: 'var(--r-inner)',
+                      padding: '14px',
+                    }}
+                  >
+                    <div className="row-wrap">
+                      <ClipboardList size={18} strokeWidth={2} color="#4F6D4B" />
+                      <strong>My Posted Gigs</strong>
+                    </div>
+                    <p className="text-muted">
+                      {postedTasks.length} posted · {totalApplicants} applications
+                      received
+                    </p>
+                    <div className="row-wrap">
+                      <Link
+                        to="/my-tasks"
+                        className="niva-btn niva-btn--outline niva-btn--sm"
+                      >
+                        My Posted Gigs
+                      </Link>
+                      <Link
+                        to="/tasks/new"
+                        className="niva-btn niva-btn--soft niva-btn--sm"
+                      >
+                        <FilePlus2 size={16} strokeWidth={2} />
+                        <span>Post gig</span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div
+                    className="stack-sm"
+                    style={{
+                      background: 'var(--bg-oat)',
+                      borderRadius: 'var(--r-inner)',
+                      padding: '14px',
+                    }}
+                  >
+                    <div className="row-wrap">
+                      <Briefcase size={18} strokeWidth={2} color="#4F6D4B" />
+                      <strong>My Applications</strong>
+                    </div>
+                    <p className="text-muted">
+                      {myApplications.length} applied · {pendingApps} pending ·{' '}
+                      {acceptedApps} accepted
+                    </p>
+                    <div className="row-wrap">
+                      <Link
+                        to="/my-applications"
+                        className="niva-btn niva-btn--outline niva-btn--sm"
+                      >
+                        My Applications
+                      </Link>
+                      <Link
+                        to="/tasks"
+                        className="niva-btn niva-btn--soft niva-btn--sm"
+                      >
+                        <Search size={16} strokeWidth={2} />
+                        <span>Browse gigs</span>
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              </Card>
+            )}
+
             {/* Own account quick links */}
             {isOwnProfile && (
               <Card large className="stack-md">
@@ -145,7 +269,7 @@ export function ProfileView() {
                       className="niva-btn niva-btn--primary niva-btn--sm"
                     >
                       <Phone size={18} strokeWidth={2} />
-                      <span>Verify phone (demo)</span>
+                      <span>Verify email</span>
                     </Link>
                   )}
                   <Link

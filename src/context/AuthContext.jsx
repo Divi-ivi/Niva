@@ -1,7 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { isFirebaseConfigured } from '../firebase';
-import { logoutUser, subscribeAuth } from '../services/authService';
-import { getUserProfile } from '../services/userService';
+import {
+  logoutUser,
+  reloadCurrentUserVerification,
+  subscribeAuth,
+} from '../services/authService';
+import {
+  ensureFirestoreUserProfile,
+  getUserProfile,
+} from '../services/userService';
+import { ROLES } from '../utils/constants';
 
 const AuthContext = createContext(null);
 
@@ -34,7 +42,12 @@ export function AuthProvider({ children }) {
       if (authUser?.uid) {
         setProfileLoading(true);
         try {
-          const docData = await getUserProfile(authUser.uid);
+          const docData = authUser.isDemo
+            ? await getUserProfile(authUser.uid)
+            : authUser.emailVerified
+            ? (await ensureFirestoreUserProfile(authUser)) ||
+              (await getUserProfile(authUser.uid))
+            : await getUserProfile(authUser.uid).catch(() => null);
           if (active) setProfile(docData);
         } catch {
           if (active) setProfile(null);
@@ -63,6 +76,15 @@ export function AuthProvider({ children }) {
     [user, loadProfile]
   );
 
+  const reloadVerification = useCallback(async () => {
+    const result = await reloadCurrentUserVerification();
+    if (result?.user) {
+      setUser(result.user);
+      await loadProfile(result.user.uid);
+    }
+    return result;
+  }, [loadProfile]);
+
   const logout = useCallback(async () => {
     await logoutUser();
     setUser(null);
@@ -72,11 +94,12 @@ export function AuthProvider({ children }) {
   const value = {
     user,
     profile,
-    role: profile?.role || null,
+    role: profile?.role || (user ? ROLES.MEMBER : null),
     loading,
     profileLoading,
     isDemoMode: !isFirebaseConfigured,
     refreshProfile,
+    reloadVerification,
     logout,
   };
 

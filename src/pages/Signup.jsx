@@ -6,7 +6,6 @@ import { GuardianConsentBox } from '../components/safety/GuardianConsentBox';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
-import { RoleTile } from '../components/ui/RoleTile';
 import { useAuth } from '../context/AuthContext';
 import { signupUser } from '../services/authService';
 import { ROLES } from '../utils/constants';
@@ -20,13 +19,11 @@ import {
 
 export function Signup() {
   const [searchParams] = useSearchParams();
-  const initialRole =
-    searchParams.get('role') === ROLES.POSTER ? ROLES.POSTER : ROLES.WORKER;
+  const postAfterSignup = searchParams.get('role') === 'poster';
 
   const navigate = useNavigate();
   const { refreshProfile } = useAuth();
 
-  const [role, setRole] = useState(initialRole);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -41,6 +38,7 @@ export function Signup() {
   const [errors, setErrors] = useState({});
   const [consentErrors, setConsentErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
+  const [accountExistsError, setAccountExistsError] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const isMinor = useMemo(() => isMinorFromDob(dob), [dob]);
@@ -52,6 +50,7 @@ export function Signup() {
   async function handleSubmit(e) {
     e.preventDefault();
     setSubmitError('');
+    setAccountExistsError(false);
 
     const nextErrors = {};
     if (!name || name.trim().length < 2) {
@@ -83,7 +82,7 @@ export function Signup() {
     setLoading(true);
     try {
       const createdUser = await signupUser({
-        role,
+        role: ROLES.MEMBER,
         name,
         email,
         password,
@@ -91,9 +90,16 @@ export function Signup() {
         parentalConsent: isMinor ? consent : null,
       });
       await refreshProfile(createdUser?.uid);
-      navigate(role === ROLES.POSTER ? '/my-tasks' : '/tasks', { replace: true });
+      navigate('/verify-email', {
+        replace: true,
+        state: {
+          justSignedUp: true,
+          from: postAfterSignup ? '/tasks/new' : '/tasks',
+        },
+      });
     } catch (err) {
       setSubmitError(err.message || 'Could not create account.');
+      setAccountExistsError(Boolean(err.accountExists));
     } finally {
       setLoading(false);
     }
@@ -107,17 +113,16 @@ export function Signup() {
             <div className="stack-sm" style={{ gap: '4px' }}>
               <h1>Join niva</h1>
               <p className="text-muted">
-                Choose how you want to start. You can update your profile right after.
+                One account lets you both post gigs and apply for work.
               </p>
             </div>
-
-            <RoleTile selectedRole={role} onSelect={setRole} />
 
             <Input
               id="signup-name"
               label="Full name"
               placeholder="e.g. Ananya Verma"
               value={name}
+              disabled={loading}
               error={errors.name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -128,6 +133,7 @@ export function Signup() {
               label="Email"
               placeholder="you@example.com"
               value={email}
+              disabled={loading}
               error={errors.email}
               onChange={(e) => setEmail(e.target.value)}
             />
@@ -138,6 +144,7 @@ export function Signup() {
               label="Password"
               placeholder="At least 6 characters"
               value={password}
+              disabled={loading}
               error={errors.password}
               onChange={(e) => setPassword(e.target.value)}
             />
@@ -148,6 +155,7 @@ export function Signup() {
               label="Date of birth"
               hint="Used to verify age and enable minor-friendly protection if under 18."
               value={dob}
+              disabled={loading}
               error={errors.dob}
               onChange={(e) => setDob(e.target.value)}
             />
@@ -162,7 +170,14 @@ export function Signup() {
 
             {submitError && (
               <div className="notice notice--error" role="alert">
-                {submitError}
+                <span>
+                  {submitError}{' '}
+                  {accountExistsError && (
+                    <Link to="/login" style={{ fontWeight: 600 }}>
+                      Go to Log in
+                    </Link>
+                  )}
+                </span>
               </div>
             )}
 

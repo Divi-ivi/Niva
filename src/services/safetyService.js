@@ -7,7 +7,7 @@ import {
   serverTimestamp,
   updateDoc,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../firebase';
+import { db, shouldUseFirestore } from '../firebase';
 import { loadDemoDb, saveDemoDb } from './demoStore';
 
 export function isBlockedBetween(myProfile, otherProfileOrUid) {
@@ -56,7 +56,7 @@ export async function createReport({
     status: 'new',
   };
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const id = `report_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     store.reports[id] = {
@@ -79,7 +79,7 @@ export async function blockUser(currentUid, targetUid) {
   if (!currentUid || !targetUid) throw new Error('Invalid user reference.');
   if (currentUid === targetUid) throw new Error('You cannot block yourself.');
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const user = store.users[currentUid];
     if (!user) throw new Error('User not found.');
@@ -102,7 +102,7 @@ export async function blockUser(currentUid, targetUid) {
 export async function unblockUser(currentUid, targetUid) {
   if (!currentUid || !targetUid) return;
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const user = store.users[currentUid];
     if (!user) return;

@@ -149,13 +149,6 @@ export function validatePhone(phone) {
   return '';
 }
 
-export function validateOtp(otp) {
-  if (!otp || !/^\d{6}$/.test(otp.trim())) {
-    return 'Enter any 6 digits (demo OTP).';
-  }
-  return '';
-}
-
 export function validateGuardianConsent({
   approves,
   linksContact,

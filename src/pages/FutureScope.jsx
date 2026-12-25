@@ -26,7 +26,7 @@ export function FutureScope() {
     {
       icon: ShieldCheck,
       title: 'Real SMS OTP & ID verification',
-      current: 'Currently a 6-digit demo OTP placeholder.',
+      current: 'Email verification is active via Firebase Auth; phone SMS OTP is not yet integrated.',
       next: 'Real SMS OTP delivery and optional Aadhaar/DigiLocker verification for higher trust.',
     },
     {

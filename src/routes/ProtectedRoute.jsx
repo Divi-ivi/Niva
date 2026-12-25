@@ -1,14 +1,13 @@
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { ROLES } from '../utils/constants';
 
 export function ProtectedRoute({
   children,
   guestOnly = false,
   requireAuth = false,
-  allowedRoles = null,
+  requireVerifiedEmail = true,
 }) {
-  const { user, profile, role, loading, profileLoading } = useAuth();
+  const { user, profile, loading, profileLoading } = useAuth();
   const location = useLocation();
 
   if (loading || (user && profileLoading && !profile)) {
@@ -19,18 +18,29 @@ export function ProtectedRoute({
     );
   }
 
-  if (guestOnly && user && profile) {
-    const dest = role === ROLES.POSTER ? '/my-tasks' : '/tasks';
-    return <Navigate to={dest} replace />;
+  const isEmailVerified = Boolean(user?.emailVerified);
+
+  if (guestOnly && user) {
+    if (!isEmailVerified) {
+      return <Navigate to="/verify-email" replace />;
+    }
+    if (profile) {
+      return <Navigate to="/tasks" replace />;
+    }
   }
 
   if (requireAuth && !user) {
     return <Navigate to="/login" state={{ from: location.pathname }} replace />;
   }
 
-  if (allowedRoles && user && role && !allowedRoles.includes(role)) {
-    const fallback = role === ROLES.POSTER ? '/my-tasks' : '/tasks';
-    return <Navigate to={fallback} replace />;
+  if (requireAuth && requireVerifiedEmail && user && !isEmailVerified) {
+    return (
+      <Navigate
+        to="/verify-email"
+        state={{ from: location.pathname }}
+        replace
+      />
+    );
   }
 
   return children;

@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { loginUser, signupUser } from '../src/services/authService';
 import {
@@ -18,7 +20,7 @@ import {
   markTaskCompleted,
   markTaskPaidSimulated,
 } from '../src/services/taskService';
-import { getUserProfile, verifyPhoneDemo } from '../src/services/userService';
+import { getUserProfile, markAccountVerified } from '../src/services/userService';
 import { AGE_TIERS, CATEGORIES, RISK_LEVELS } from '../src/utils/constants';
 import { SEED_TASKS, SEED_USERS } from '../src/utils/seedData';
 import {
@@ -28,7 +30,6 @@ import {
   validateAttachmentFile,
   validateDob,
   validateGuardianConsent,
-  validateOtp,
 } from '../src/utils/validators';
 
 function createMemoryStorage() {
@@ -94,10 +95,7 @@ describe('Validators, tiered minor age logic, and seed data', () => {
     ).toBe(true);
   });
 
-  it('validates 6-digit demo OTP and rejects dangerous attachment extensions', () => {
-    expect(validateOtp('123456')).toBe('');
-    expect(validateOtp('12345')).not.toBe('');
-
+  it('rejects dangerous attachment extensions', () => {
     expect(validateAttachmentFile({ name: 'sketch.png', size: 1024 }, true)).toBe('');
     expect(validateAttachmentFile({ name: 'virus.exe', size: 1024 }, true)).toMatch(
       /not allowed/i
@@ -226,16 +224,14 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
 
   it('supports optional attachments from both sides & completes full Poster -> Worker -> Review loop', async () => {
     const posterAuth = await signupUser({
-      role: 'poster',
       name: 'Kavita Shop',
       email: 'kavita@test.com',
       password: 'password123',
       dob: '1989-02-15',
     });
-    const posterProfile = await verifyPhoneDemo(
+    const posterProfile = await markAccountVerified(
       posterAuth.uid,
-      '9898989898',
-      '123456'
+      'kavita@test.com'
     );
     expect(posterProfile.phoneVerified).toBe(true);
 
@@ -261,8 +257,49 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
     expect(newTask.attachments.length).toBe(1);
     expect(newTask.attachments[0].name).toBe('brief.txt');
 
+    // Prevent user from applying to their own posted gig
+    await expect(
+      applyToTask({
+        task: newTask,
+        workerProfile: posterProfile,
+        message: 'Trying to apply to my own gig.',
+      })
+    ).rejects.toThrow(/posted yourself/i);
+
+    // Same user can also browse and apply to another user's gig
+    const otherTask = await getTaskById('task_canva_menu', posterProfile);
+    const selfAppliedOther = await applyToTask({
+      task: otherTask,
+      workerProfile: posterProfile,
+      message: 'Kavita applying to Meera gig from the same unified account.',
+    });
+    expect(selfAppliedOther.status).toBe('pending');
+
+    // Legacy "worker" role user can also post a gig (backwards compatible)
     const w1Auth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
     const w1 = await getUserProfile(w1Auth.uid);
+    const legacyWorkerTask = await createTask(w1, {
+      title: 'Ananya also posting a tutoring gig',
+      description: 'Checking that legacy worker accounts can also post gigs.',
+      category: 'Tutoring',
+      date: '2026-12-14',
+      mode: 'online',
+      city: '',
+      pay: 300,
+      payType: 'fixed',
+    });
+    expect(legacyWorkerTask.posterId).toBe(w1.uid);
+
+    // Legacy "poster" role user can browse and apply to another user's gig
+    const legacyPosterAuth = await loginUser({ email: 'rohan@niva.demo', password: 'demo123' });
+    const legacyPoster = await getUserProfile(legacyPosterAuth.uid);
+    const legacyPosterApp = await applyToTask({
+      task: legacyWorkerTask,
+      workerProfile: legacyPoster,
+      message: 'Legacy poster applying cleanly to another gig.',
+    });
+    expect(legacyPosterApp.status).toBe('pending');
+
     const w2Auth = await loginUser({ email: 'aarav@niva.demo', password: 'demo123' });
     const w2 = await getUserProfile(w2Auth.uid);
 
@@ -411,5 +448,18 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
 
     const applicantsForMeera = await getApplicationsForTask('task_canva_menu', poster);
     expect(applicantsForMeera.some((a) => a.workerId === worker.uid)).toBe(false);
+  });
+
+  it('keeps firestore.rules permissive for verified users across users, tasks, and applications', () => {
+    const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('request.auth.token.email_verified == true');
+    expect(rules).toContain('match /users/{userId}');
+    expect(rules).toContain('request.auth.uid == userId');
+    expect(rules).toContain('match /tasks/{taskId}');
+    expect(rules).toContain('allow read: if isVerifiedUser();');
+    expect(rules).toContain('request.resource.data.posterId == request.auth.uid');
+    expect(rules).toContain('function hasUserDoc()');
+    expect(rules).toContain('resource.data.workerId == request.auth.uid');
+    expect(rules).toContain('resource.data.posterId == request.auth.uid');
   });
 });

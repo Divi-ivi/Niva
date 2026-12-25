@@ -1,12 +1,12 @@
 import { LogOut, Shield } from 'lucide-react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES } from '../../utils/constants';
 import { Logo } from '../ui/Logo';
 
 export function TopNav() {
-  const { user, role, logout } = useAuth();
+  const { user, logout } = useAuth();
   const navigate = useNavigate();
+  const isVerifiedUser = Boolean(user?.emailVerified);
 
   async function handleLogout() {
     await logout();
@@ -19,7 +19,7 @@ export function TopNav() {
   return (
     <header className="top-nav">
       <div className="container top-nav__inner">
-        <Logo to={user ? (role === ROLES.POSTER ? '/my-tasks' : '/tasks') : '/'} />
+        <Logo to={user ? (isVerifiedUser ? '/tasks' : '/verify-email') : '/'} />
 
         {!user ? (
           <>
@@ -53,30 +53,28 @@ export function TopNav() {
         ) : (
           <>
             <nav className="top-nav__links top-nav__desktop-only" aria-label="App navigation">
-              {role === ROLES.WORKER ? (
+              {isVerifiedUser ? (
                 <>
-                  <NavLink to="/tasks" className={navClass}>
+                  <NavLink to="/tasks" end className={navClass}>
                     Browse
                   </NavLink>
+                  <NavLink to="/tasks/new" className={navClass}>
+                    Post gig
+                  </NavLink>
+                  <NavLink to="/my-tasks" className={navClass}>
+                    My Posted Gigs
+                  </NavLink>
                   <NavLink to="/my-applications" className={navClass}>
-                    Applications
+                    My Applications
                   </NavLink>
                   <NavLink to={`/profile/${user.uid}`} className={navClass}>
                     Profile
                   </NavLink>
                 </>
               ) : (
-                <>
-                  <NavLink to="/tasks/new" className={navClass}>
-                    Post gig
-                  </NavLink>
-                  <NavLink to="/my-tasks" className={navClass}>
-                    My Tasks
-                  </NavLink>
-                  <NavLink to={`/profile/${user.uid}`} className={navClass}>
-                    Profile
-                  </NavLink>
-                </>
+                <NavLink to="/verify-email" className={navClass}>
+                  Verify email
+                </NavLink>
               )}
               <NavLink to="/safety" className={navClass}>
                 Safety

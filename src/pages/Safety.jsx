@@ -24,9 +24,9 @@ export function Safety() {
             <strong>Important MVP Notice</strong>
           </div>
           <p className="text-small">
-            Phone verification in this MVP is a demo placeholder (any 6-digit code
-            works) and payments are simulated. Never share bank passwords, real OTPs, or
-            sensitive personal IDs with anyone.
+            Accounts require email link verification via Firebase Auth before browsing,
+            posting, or applying to gigs, while gig payments remain simulated in this
+            MVP. Never share bank passwords or sensitive personal IDs with anyone.
           </p>
         </div>
 
@@ -55,13 +55,13 @@ export function Safety() {
             </div>
           </div>
           <p>
-            Members can verify a phone number in the app to earn a{' '}
-            <strong>Verified</strong> badge. Unverified profiles display an{' '}
-            <strong>Unverified</strong> badge with an <strong>i</strong> risk button
-            highlighting higher risk of unconfirmed contact or no-shows. In this MVP,
-            phone verification is a demo placeholder and does <strong>not</strong>{' '}
-            imply government ID checks or criminal background screening. Always review
-            ratings, bio details, and past reviews before committing to an offline gig.
+            Members verify their email address via Firebase Auth confirmation links to
+            unlock gig access and earn a <strong>Verified</strong> badge. Unverified
+            profiles display an <strong>Unverified</strong> badge with an{' '}
+            <strong>i</strong> risk button highlighting higher risk of unconfirmed
+            contact or no-shows. Email verification does <strong>not</strong> imply
+            government ID checks or criminal background screening. Always review ratings,
+            bio details, and past reviews before committing to an offline gig.
           </p>
         </Card>
 

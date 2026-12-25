@@ -10,7 +10,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from '../firebase';
+import { auth, db, isFirebaseConfigured, shouldUseFirestore } from '../firebase';
 import { AGE_TIERS, APPLICATION_STATUSES, TASK_STATUSES } from '../utils/constants';
 import { toJsDate } from '../utils/format';
 import {
@@ -39,11 +39,17 @@ export async function applyToTask({
   attachmentFiles = [],
   guidanceAcknowledged = false,
 }) {
-  if (!workerProfile || workerProfile.role !== 'worker') {
-    throw new Error('Only Workers can apply to gigs.');
+  if (!workerProfile?.uid) {
+    throw new Error('Please log in to apply to gigs.');
+  }
+  if (isFirebaseConfigured && !auth?.currentUser?.emailVerified) {
+    throw new Error('Please verify your email address before applying to gigs.');
   }
   if (!task || task.status !== TASK_STATUSES.OPEN) {
     throw new Error('This gig is no longer accepting applications.');
+  }
+  if (task.posterId === workerProfile.uid) {
+    throw new Error('You cannot apply to a gig you posted yourself.');
   }
 
   const ageTier = getUserAgeTier(workerProfile);
@@ -99,7 +105,7 @@ export async function applyToTask({
     status: APPLICATION_STATUSES.PENDING,
   };
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     if (store.applications[appId]) {
       throw new Error('You have already applied to this gig.');
@@ -131,7 +137,7 @@ export async function getApplicationForTaskAndWorker(taskId, workerId) {
   if (!taskId || !workerId) return null;
   const appId = `${taskId}_${workerId}`;
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     return store.applications[appId] ? { ...store.applications[appId] } : null;
   }
@@ -144,7 +150,7 @@ export async function getApplicationsForTask(taskId, posterProfile) {
   if (!taskId || !posterProfile?.uid) return [];
 
   let apps = [];
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     apps = Object.values(store.applications).filter(
       (a) =>
@@ -191,7 +197,7 @@ export async function getApplicationsForWorker(workerProfile) {
   let apps = [];
   let tasksMap = {};
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     apps = Object.values(store.applications).filter(
       (a) => a.workerId === workerProfile.uid
@@ -233,7 +239,7 @@ export async function getApplicationsForWorker(workerProfile) {
 export async function withdrawApplication(applicationId, workerUid) {
   if (!applicationId || !workerUid) throw new Error('Invalid application.');
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const app = store.applications[applicationId];
     if (!app) throw new Error('Application not found.');
@@ -266,7 +272,7 @@ export async function acceptApplicant({ taskId, applicationId, posterUid }) {
     throw new Error('Missing application or gig information.');
   }
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const task = store.tasks[taskId];
     const chosen = store.applications[applicationId];

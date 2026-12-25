@@ -175,13 +175,29 @@ export function subscribeDemoAuth(cb) {
   listeners.add(cb);
   const uid = getDemoCurrentUid();
   const db = loadDemoDb();
-  const user = uid && db.users[uid] ? { uid, email: db.users[uid].email } : null;
+  const u = uid ? db.users[uid] : null;
+  const user = u
+    ? {
+        uid,
+        email: u.email,
+        displayName: u.name,
+        emailVerified: u.emailVerified !== false,
+      }
+    : null;
   cb(user);
   return () => listeners.delete(cb);
 }
 
 function notifyDemoAuth(uid) {
   const db = loadDemoDb();
-  const user = uid && db.users[uid] ? { uid, email: db.users[uid].email } : null;
+  const u = uid ? db.users[uid] : null;
+  const user = u
+    ? {
+        uid,
+        email: u.email,
+        displayName: u.name,
+        emailVerified: u.emailVerified !== false,
+      }
+    : null;
   listeners.forEach((cb) => cb(clone(user)));
 }

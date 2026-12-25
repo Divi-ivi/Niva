@@ -8,7 +8,7 @@
 
 - **Frontend:** React 18 (`react`, `react-dom`), Vite 6 (`vite`)
 - **Routing:** React Router 6 (`react-router-dom`)
-- **Backend / Auth / Storage:** Firebase 11 (`firebase` — Auth, Cloud Firestore, Storage), with automatic `localStorage` demo persistence (`src/services/demoStore.js`) when `.env` is unconfigured
+- **Backend / Auth / Storage:** Firebase 11 (`firebase` — Auth with `sendEmailVerification`, Cloud Firestore, Storage), with automatic `localStorage` demo persistence (`src/services/demoStore.js`) when `.env` is unconfigured
 - **Styling:** Plain CSS with warm-earth design tokens (`src/styles/tokens.css`, `base.css`, `components.css`) and Google Fonts (`Poppins` + `Inter`)
 - **Icons:** `lucide-react`
 - **Testing:** Vitest 3 (`vitest`), React Testing Library (`@testing-library/react`), `jsdom`
@@ -30,7 +30,8 @@ Niva/
 ├── vite.config.js
 ├── README.md
 ├── scripts/
-│   └── seedFirestore.mjs        # Seed data helper script for Firebase
+│   ├── seedFirestore.mjs        # Seed data helper script for Firebase
+│   └── serveDist.mjs            # Zero-dependency Node static SPA host for Render
 ├── tests/
 │   ├── nivaCoreLoop.test.js     # Service, validator, safety-tier, and seed tests
 │   └── screensRender.test.jsx   # React UI rendering and workflow tests
@@ -101,7 +102,7 @@ Niva/
     │   ├── Safety.jsx           # /safety
     │   ├── Signup.jsx           # /signup
     │   ├── TaskDetail.jsx       # /tasks/:id
-    │   └── VerifyPhone.jsx      # /verify-phone
+    │   └── VerifyPhone.jsx      # /verify-email (alias /verify-phone) — Firebase Email Verification
     ├── styles/
     │   ├── base.css             # Typography, container, and responsive grid
     │   ├── components.css       # Navigation, cards, inputs, badges, and drawers
@@ -122,46 +123,44 @@ Niva/
 npm install
 ```
 
-### 2. Start the development server
+### 2. Configure Firebase environment variables (optional for local demo)
+Copy `.env.example` to `.env` (never commit `.env`):
+```bash
+cp .env.example .env
+```
+Fill in your 6 Firebase Web App keys (`VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`), and enable **Email/Password** in Firebase Console -> Authentication -> Sign-in method.
+
+### 3. Start the development server
 ```bash
 npm run dev
 ```
-Open the URL printed in your terminal (default `http://localhost:5173`).
+Open `http://localhost:5173`.
 
-> **Local Demo Mode (default when `.env` is absent/empty):**  
+> **Local Demo Mode (default when Firebase env vars are absent):**  
 > Data persists in browser `localStorage` (`niva_demo_db_v2`) and comes pre-seeded with **6 demo users** (password `demo123`) and **43 gigs** across all **14 categories** (`meera@niva.demo`, `rohan@niva.demo`, `vikram@niva.demo`, `ananya@niva.demo`, `aarav@niva.demo`, `diya@niva.demo`).
 
-### 3. Run automated tests
+### 4. Run automated tests
 ```bash
 npm test
 ```
 
-### 4. Build and preview production bundle
+### 5. Build and run production server (Render / Node hosting)
 ```bash
 npm run build
-npm run preview
+npm start
 ```
+`npm start` (`node scripts/serveDist.mjs`) serves the built `dist/` SPA with zero external server dependencies.
 
-### 5. Optional: Connect Live Firebase
-1. Create a Firebase project with **Authentication (Email/Password)**, **Cloud Firestore**, and **Firebase Storage**.
-2. Copy `.env.example` to `.env` (never commit `.env`):
-   ```bash
-   cp .env.example .env
-   ```
-3. Fill in `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, and `VITE_FIREBASE_APP_ID`, then restart `npm run dev`.
-4. Deploy security rules and indexes:
-   ```bash
-   firebase deploy --only firestore:rules,firestore:indexes,storage
-   ```
-5. To inspect the seed payload summary:
-   ```bash
-   node scripts/seedFirestore.mjs
-   ```
+### 6. Optional: Deploy Firebase Rules & Inspect Seed
+```bash
+firebase deploy --only firestore:rules,firestore:indexes,storage
+node scripts/seedFirestore.mjs
+```
 
 ---
 
 ## MVP Guardrails
 
-- **Phone verification:** Demo placeholder only (any 6-digit code verifies); the `Verified` badge does not imply government ID or background checks. Unverified profiles display an `Unverified` badge with an `i` risk info popover.
+- **Email verification:** Signups and logins enforce Firebase Auth's built-in email verification link (`sendEmailVerification` + `user.reload()`); unverified users (`!user.emailVerified`) cannot browse, post, or apply to gigs until verified. The `Verified` badge confirms email ownership only and does not imply government ID checks. Unverified profiles display an `Unverified` badge with an `i` risk info popover.
 - **Payments:** Simulated only (`Mark paid (simulated)`); no real money moves.
 - **Safety tiers:** Minimum age is 12; ages `12–14` only see non-harm gigs with mandatory guardian guidance (no cooking, baking, electrical, or possibly harmful work), and ages `15–17` see guidance warnings for possibly harmful work while adult-only hazards remain `18+`.

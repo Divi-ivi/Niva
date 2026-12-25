@@ -14,12 +14,12 @@ import {
 } from '../services/reviewService';
 import { getTaskById } from '../services/taskService';
 import { getUserProfile } from '../services/userService';
-import { ROLES, TASK_STATUSES } from '../utils/constants';
+import { TASK_STATUSES } from '../utils/constants';
 
 export function ReviewForm() {
   const { taskId } = useParams();
   const navigate = useNavigate();
-  const { user, profile, role } = useAuth();
+  const { user, profile } = useAuth();
 
   const [task, setTask] = useState(null);
   const [reviewee, setReviewee] = useState(null);
@@ -63,6 +63,9 @@ export function ReviewForm() {
     };
   }, [taskId, profile, user]);
 
+  const isTaskPoster = Boolean(task && user && task.posterId === user.uid);
+  const backPath = isTaskPoster ? '/my-tasks' : '/my-applications';
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -74,7 +77,7 @@ export function ReviewForm() {
         rating,
         comment,
       });
-      navigate(role === ROLES.POSTER ? '/my-tasks' : '/my-applications');
+      navigate(backPath);
     } catch (err) {
       setError(err.message || 'Could not submit review.');
     } finally {
@@ -82,7 +85,6 @@ export function ReviewForm() {
     }
   }
 
-  const backPath = role === ROLES.POSTER ? '/my-tasks' : '/my-applications';
   const eligible =
     task &&
     task.status === TASK_STATUSES.COMPLETED &&
@@ -143,8 +145,8 @@ export function ReviewForm() {
                   <Avatar src={reviewee.photoURL} name={reviewee.name} size={40} />
                   <div className="stack-sm" style={{ gap: '2px' }}>
                     <strong>{reviewee.name}</strong>
-                    <span className="text-muted" style={{ textTransform: 'capitalize' }}>
-                      {reviewee.role}
+                    <span className="text-muted">
+                      {isTaskPoster ? 'Worker on this gig' : 'Poster on this gig'}
                     </span>
                   </div>
                 </div>

@@ -1,14 +1,13 @@
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, isFirebaseConfigured, storage } from '../firebase';
-import { MAX_BIO_LENGTH } from '../utils/constants';
-import { validateOtp, validatePhone } from '../utils/validators';
+import { db, shouldUseFirestore, storage } from '../firebase';
+import { AGE_TIERS, MAX_BIO_LENGTH, ROLES } from '../utils/constants';
 import { loadDemoDb, saveDemoDb } from './demoStore';
 
 export async function getUserProfile(uid) {
   if (!uid) return null;
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     const found = store.users[uid];
     return found ? { ...found, uid } : null;
@@ -19,12 +18,67 @@ export async function getUserProfile(uid) {
   return { uid: snap.id, ...snap.data() };
 }
 
+export async function ensureFirestoreUserProfile(authUser) {
+  if (!authUser?.uid) return null;
+
+  const existing = await getUserProfile(authUser.uid);
+  if (existing) {
+    if (
+      shouldUseFirestore() &&
+      authUser.emailVerified &&
+      (!existing.emailVerified || !existing.phoneVerified)
+    ) {
+      await updateDoc(doc(db, 'users', authUser.uid), {
+        emailVerified: true,
+        phoneVerified: true,
+      });
+      return { ...existing, emailVerified: true, phoneVerified: true };
+    }
+    return existing;
+  }
+
+  if (!shouldUseFirestore()) return null;
+
+  const cleanEmail = (authUser.email || '').trim().toLowerCase();
+  const fallbackName =
+    authUser.displayName?.trim() ||
+    (cleanEmail ? cleanEmail.split('@')[0].slice(0, 40) : 'Niva Member');
+  const displayName = fallbackName.length >= 2 ? fallbackName : 'Niva Member';
+
+  const profileDoc = {
+    uid: authUser.uid,
+    role: ROLES.MEMBER,
+    name: displayName,
+    displayName,
+    email: cleanEmail,
+    photoURL: authUser.photoURL || '',
+    city: '',
+    bio: '',
+    skills: [],
+    workMode: 'both',
+    dob: '2000-01-01',
+    ageTier: AGE_TIERS.ADULT,
+    isMinor: false,
+    parentalConsent: null,
+    phone: '',
+    phoneVerified: Boolean(authUser.emailVerified),
+    emailVerified: Boolean(authUser.emailVerified),
+    ratingAvg: 0,
+    ratingCount: 0,
+    blockedUids: [],
+    createdAt: serverTimestamp(),
+  };
+
+  await setDoc(doc(db, 'users', authUser.uid), profileDoc);
+  return { ...profileDoc, createdAt: new Date().toISOString() };
+}
+
 export async function getUsersMap(uids = []) {
   const unique = [...new Set(uids.filter(Boolean))];
   const map = {};
   if (unique.length === 0) return map;
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     unique.forEach((uid) => {
       if (store.users[uid]) {
@@ -68,7 +122,7 @@ export async function updateUserProfile(uid, updates) {
     payload.photoURL = updates.photoURL;
   }
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     if (!store.users[uid]) throw new Error('Profile not found.');
     store.users[uid] = { ...store.users[uid], ...payload };
@@ -117,7 +171,7 @@ export async function uploadAvatar(uid, file) {
     throw new Error('Image must be smaller than 5 MB.');
   }
 
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const dataUrl = await resizeImageToDataUrl(file, 256);
     await updateUserProfile(uid, { photoURL: dataUrl });
     return dataUrl;
@@ -131,30 +185,39 @@ export async function uploadAvatar(uid, file) {
   return url;
 }
 
-export async function verifyPhoneDemo(uid, phone, otp) {
-  const phoneErr = validatePhone(phone);
-  if (phoneErr) throw new Error(phoneErr);
+export async function markAccountVerified(uid, email, authUser = null) {
+  if (!uid) throw new Error('User ID is required.');
+  const updates = {
+    phoneVerified: true,
+    emailVerified: true,
+  };
+  if (email && typeof email === 'string') {
+    updates.email = email.trim().toLowerCase();
+  }
 
-  const otpErr = validateOtp(otp);
-  if (otpErr) throw new Error(otpErr);
-
-  const cleanPhone = phone.trim();
-
-  if (!isFirebaseConfigured) {
+  if (!shouldUseFirestore()) {
     const store = loadDemoDb();
     if (!store.users[uid]) throw new Error('User not found.');
     store.users[uid] = {
       ...store.users[uid],
-      phone: cleanPhone,
-      phoneVerified: true,
+      ...updates,
     };
     saveDemoDb(store);
     return { ...store.users[uid], uid };
   }
 
-  await updateDoc(doc(db, 'users', uid), {
-    phone: cleanPhone,
-    phoneVerified: true,
-  });
-  return getUserProfile(uid);
+  const userRef = doc(db, 'users', uid);
+  const snap = await getDoc(userRef);
+  if (!snap.exists()) {
+    return ensureFirestoreUserProfile(
+      authUser || {
+        uid,
+        email: updates.email || '',
+        emailVerified: true,
+      }
+    );
+  }
+
+  await updateDoc(userRef, updates);
+  return { uid: snap.id, ...snap.data(), ...updates };
 }

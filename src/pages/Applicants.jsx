@@ -71,7 +71,7 @@ export function Applicants() {
         <div>
           <Link to="/my-tasks" className="niva-btn niva-btn--ghost niva-btn--sm">
             <ArrowLeft size={20} strokeWidth={2} />
-            <span>Back to My Tasks</span>
+            <span>Back to My Posted Gigs</span>
           </Link>
         </div>
 

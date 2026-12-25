@@ -20,7 +20,7 @@ import {
   withdrawApplication,
 } from '../services/applicationService';
 import { getTaskById } from '../services/taskService';
-import { AGE_TIERS, RISK_LEVELS, ROLES } from '../utils/constants';
+import { AGE_TIERS, RISK_LEVELS } from '../utils/constants';
 import {
   formatDate,
   formatModeLabel,
@@ -37,7 +37,7 @@ import {
 export function TaskDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { profile, role } = useAuth();
+  const { user, profile } = useAuth();
 
   const [task, setTask] = useState(null);
   const [existingApp, setExistingApp] = useState(null);
@@ -59,9 +59,17 @@ export function TaskDetail() {
         if (!active) return;
         setTask(fetched);
 
-        if (fetched && !fetched.restrictedMinor && !fetched.blocked && role === ROLES.WORKER) {
-          const app = await getApplicationForTaskAndWorker(fetched.id, profile.uid);
+        if (
+          fetched &&
+          !fetched.restrictedMinor &&
+          !fetched.blocked &&
+          user?.uid &&
+          fetched.posterId !== user.uid
+        ) {
+          const app = await getApplicationForTaskAndWorker(fetched.id, user.uid);
           if (active) setExistingApp(app);
+        } else if (active) {
+          setExistingApp(null);
         }
       } catch (err) {
         if (active) setError(err.message || 'Could not load gig details.');
@@ -73,7 +81,7 @@ export function TaskDetail() {
     return () => {
       active = false;
     };
-  }, [id, profile, role]);
+  }, [id, profile, user]);
 
   const ageTier = getUserAgeTier(profile);
   const requiresGuidance = task ? needsTaskGuidance(ageTier, task) : false;
@@ -118,9 +126,13 @@ export function TaskDetail() {
     }
   }
 
+  const currentUid = user?.uid || profile?.uid;
+  const isOwnGig = Boolean(task && currentUid && task.posterId === currentUid);
+
   const canApply =
-    role === ROLES.WORKER &&
+    Boolean(currentUid) &&
     task &&
+    !isOwnGig &&
     !task.restrictedMinor &&
     !task.blocked &&
     task.status === 'open' &&
@@ -139,7 +151,7 @@ export function TaskDetail() {
       <div className="page-narrow stack-md">
         <div>
           <Link
-            to={role === ROLES.POSTER ? '/my-tasks' : '/tasks'}
+            to={isOwnGig ? '/my-tasks' : '/tasks'}
             className="niva-btn niva-btn--ghost niva-btn--sm"
           >
             <ArrowLeft size={20} strokeWidth={2} />
@@ -267,11 +279,15 @@ export function TaskDetail() {
               </Link>
             </Card>
 
-            {role === ROLES.POSTER && task.posterId === profile?.uid && (
+            {isOwnGig && (
               <Card large className="row-between" style={{ flexWrap: 'wrap' }}>
-                <span className="text-small">
-                  You posted this gig. Review applicants or mark it completed.
-                </span>
+                <div className="stack-sm" style={{ gap: '2px' }}>
+                  <strong>Your posted gig</strong>
+                  <span className="text-small text-muted">
+                    You cannot apply to your own gig. View applicants or manage status
+                    below.
+                  </span>
+                </div>
                 <Link
                   to={`/my-tasks/${task.id}/applicants`}
                   className="niva-btn niva-btn--primary niva-btn--sm"
@@ -281,7 +297,7 @@ export function TaskDetail() {
               </Card>
             )}
 
-            {role === ROLES.WORKER && existingApp && (
+            {!isOwnGig && existingApp && (
               <Card large className="stack-md">
                 <div className="row-between">
                   <h3>Your application</h3>

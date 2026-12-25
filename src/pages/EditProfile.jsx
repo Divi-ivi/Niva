@@ -175,11 +175,11 @@ export function EditProfile() {
                 {profile?.phoneVerified ? (
                   <VerifiedBadge showDemoHint />
                 ) : (
-                  <span className="text-small">Phone not verified yet</span>
+                  <span className="text-small">Account not verified yet</span>
                 )}
               </div>
               <Link to="/verify-phone" className="niva-btn niva-btn--outline niva-btn--sm">
-                {profile?.phoneVerified ? 'Update phone' : 'Verify phone'}
+                {profile?.phoneVerified ? 'Re-verify email' : 'Verify email'}
               </Link>
             </div>
 

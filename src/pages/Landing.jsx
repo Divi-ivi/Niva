@@ -13,10 +13,9 @@ import { Link, useLocation } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { Card } from '../components/ui/Card';
 import { useAuth } from '../context/AuthContext';
-import { ROLES } from '../utils/constants';
 
 export function Landing() {
-  const { user, role } = useAuth();
+  const { user } = useAuth();
   const { hash } = useLocation();
 
   useEffect(() => {
@@ -26,17 +25,8 @@ export function Landing() {
     }
   }, [hash]);
 
-  const hireTarget = user
-    ? role === ROLES.POSTER
-      ? '/tasks/new'
-      : '/my-applications'
-    : '/signup?role=poster';
-
-  const workTarget = user
-    ? role === ROLES.WORKER
-      ? '/tasks'
-      : '/my-tasks'
-    : '/signup?role=worker';
+  const hireTarget = user ? '/tasks/new' : '/signup?role=poster';
+  const workTarget = user ? '/tasks' : '/signup';
 
   return (
     <PageShell>
