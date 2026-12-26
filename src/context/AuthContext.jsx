@@ -7,7 +7,10 @@ import {
 } from '../services/authService';
 import {
   ensureFirestoreUserProfile,
+  getCachedSavedGigIds,
   getUserProfile,
+  setCachedSavedGigIds,
+  toggleSavedGig,
 } from '../services/userService';
 import { ROLES } from '../utils/constants';
 
@@ -18,6 +21,17 @@ export function AuthProvider({ children }) {
   const [profile, setProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
+  const [savedGigIds, setSavedGigIds] = useState([]);
+
+  useEffect(() => {
+    if (!user?.uid) {
+      setSavedGigIds([]);
+      return;
+    }
+    const merged = getCachedSavedGigIds(user.uid, profile?.savedGigs);
+    setSavedGigIds(merged);
+    setCachedSavedGigIds(user.uid, merged);
+  }, [user?.uid, profile?.savedGigs]);
 
   const loadProfile = useCallback(async (uid) => {
     if (!uid) {
@@ -85,21 +99,46 @@ export function AuthProvider({ children }) {
     return result;
   }, [loadProfile]);
 
+  const toggleSaveGig = useCallback(
+    async (taskId) => {
+      if (!user?.uid || !taskId) return null;
+      const previous = savedGigIds;
+      const alreadySaved = previous.includes(taskId);
+      const optimistic = alreadySaved
+        ? previous.filter((id) => id !== taskId)
+        : [...previous, taskId];
+      setSavedGigIds(optimistic);
+      try {
+        const res = await toggleSavedGig(user.uid, taskId, previous);
+        setSavedGigIds(res.savedIds);
+        return res;
+      } catch (err) {
+        setSavedGigIds(previous);
+        setCachedSavedGigIds(user.uid, previous);
+        throw err;
+      }
+    },
+    [user?.uid, savedGigIds]
+  );
+
   const logout = useCallback(async () => {
     await logoutUser();
     setUser(null);
     setProfile(null);
+    setSavedGigIds([]);
   }, []);
 
   const value = {
     user,
     profile,
     role: profile?.role || (user ? ROLES.MEMBER : null),
+    savedGigIds,
     loading,
     profileLoading,
     isDemoMode: !isFirebaseConfigured,
     refreshProfile,
     reloadVerification,
+    toggleSaveGig,
     logout,
   };
 

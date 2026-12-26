@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getOpenTasks, getPosterTasks } from '../services/taskService';
 
-export function useTasks({ mode = 'browse', profile = null, filters = {} } = {}) {
+export function useTasks({ mode = 'browse', profile = null, filters = {}, savedGigIds = [] } = {}) {
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -10,10 +10,19 @@ export function useTasks({ mode = 'browse', profile = null, filters = {} } = {})
     search = '',
     category = 'All',
     workMode = 'all',
+    onlineOnly = false,
+    savedOnly = false,
+    urgentToday = false,
+    priceBand = 'all',
+    noExperienceOnly = false,
+    state = 'All',
     city = 'All',
     minPay = '',
     minorFriendlyOnly = false,
+    sortBy = 'newest',
   } = filters;
+
+  const savedKey = savedOnly ? savedGigIds.join(',') : '';
 
   const fetchTasks = useCallback(async () => {
     if (!profile) {
@@ -31,10 +40,18 @@ export function useTasks({ mode = 'browse', profile = null, filters = {} } = {})
           : await getOpenTasks(profile, {
               search,
               category,
-              mode: workMode,
+              workMode: onlineOnly ? 'online' : workMode,
+              onlineOnly,
+              savedOnly,
+              savedGigIds,
+              urgentToday,
+              priceBand,
+              noExperienceOnly,
+              state,
               city,
               minPay,
               minorFriendlyOnly,
+              sortBy,
             });
       setTasks(data);
     } catch (err) {
@@ -48,9 +65,17 @@ export function useTasks({ mode = 'browse', profile = null, filters = {} } = {})
     search,
     category,
     workMode,
+    onlineOnly,
+    savedOnly,
+    savedKey,
+    urgentToday,
+    priceBand,
+    noExperienceOnly,
+    state,
     city,
     minPay,
     minorFriendlyOnly,
+    sortBy,
   ]);
 
   useEffect(() => {

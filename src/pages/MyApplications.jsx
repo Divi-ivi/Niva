@@ -1,29 +1,80 @@
-import { Star } from 'lucide-react';
+import { Bookmark, MapPin, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { AttachmentList } from '../components/ui/AttachmentField';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
+import { Chip } from '../components/ui/Chip';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import { useApplications } from '../hooks/useApplications';
-import { withdrawApplication } from '../services/applicationService';
+import { applyToTask, withdrawApplication } from '../services/applicationService';
 import { getReviewByTaskAndReviewer } from '../services/reviewService';
-import { APPLICATION_STATUSES, TASK_STATUSES } from '../utils/constants';
-import { formatDate, formatPay, formatStatusLabel } from '../utils/format';
+import { getTasksByIds } from '../services/taskService';
+import {
+  APPLICATION_STATUSES,
+  RISK_LEVELS,
+  TASK_STATUSES,
+} from '../utils/constants';
+import {
+  formatDate,
+  formatLocationLabel,
+  formatModeLabel,
+  formatPay,
+  formatRiskLabel,
+  formatStatusLabel,
+} from '../utils/format';
+import {
+  getTaskRiskLevel,
+  getTaskWorkMode,
+  getUserAgeTier,
+  needsTaskGuidance,
+  requiresLocationForWorkMode,
+} from '../utils/validators';
 
 export function MyApplications() {
-  const { user, profile } = useAuth();
+  const { user, profile, savedGigIds, toggleSaveGig } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialTab = searchParams.get('tab') === 'saved' ? 'saved' : 'applied';
+  const [activeTab, setActiveTab] = useState(initialTab);
+
   const { applications, loading, error, refresh } = useApplications({
     mode: 'worker',
     profile,
   });
 
+  const [savedTasks, setSavedTasks] = useState([]);
+  const [loadingSaved, setLoadingSaved] = useState(false);
+  const [savedError, setSavedError] = useState('');
+
   const [busyId, setBusyId] = useState('');
   const [actionError, setActionError] = useState('');
+  const [applySuccessId, setApplySuccessId] = useState('');
+  const [guidancePromptTaskId, setGuidancePromptTaskId] = useState('');
+  const [guidanceChecked, setGuidanceChecked] = useState(false);
   const [reviewedMap, setReviewedMap] = useState({});
+
+  const ageTier = getUserAgeTier(profile);
+
+  useEffect(() => {
+    const queryTab = searchParams.get('tab');
+    if (queryTab === 'saved' || queryTab === 'applied') {
+      setActiveTab(queryTab);
+    }
+  }, [searchParams]);
+
+  function handleTabChange(nextTab) {
+    setActiveTab(nextTab);
+    const nextParams = new URLSearchParams(searchParams);
+    if (nextTab === 'saved') {
+      nextParams.set('tab', 'saved');
+    } else {
+      nextParams.delete('tab');
+    }
+    setSearchParams(nextParams, { replace: true });
+  }
 
   useEffect(() => {
     let active = true;
@@ -49,6 +100,33 @@ export function MyApplications() {
     };
   }, [applications, user]);
 
+  useEffect(() => {
+    let active = true;
+    async function loadSaved() {
+      if (!profile || savedGigIds.length === 0) {
+        if (active) {
+          setSavedTasks([]);
+          setLoadingSaved(false);
+        }
+        return;
+      }
+      setLoadingSaved(true);
+      setSavedError('');
+      try {
+        const list = await getTasksByIds(savedGigIds, profile);
+        if (active) setSavedTasks(list);
+      } catch (err) {
+        if (active) setSavedError(err.message || 'Could not load saved gigs.');
+      } finally {
+        if (active) setLoadingSaved(false);
+      }
+    }
+    loadSaved();
+    return () => {
+      active = false;
+    };
+  }, [savedGigIds, profile]);
+
   async function handleWithdraw(appId) {
     setBusyId(appId);
     setActionError('');
@@ -62,25 +140,183 @@ export function MyApplications() {
     }
   }
 
+  async function handleQuickApply(task, bypassGuidanceCheck = false) {
+    const requiresGuidance = needsTaskGuidance(ageTier, task);
+    if (requiresGuidance && !bypassGuidanceCheck) {
+      setGuidancePromptTaskId(task.id);
+      setGuidanceChecked(false);
+      setActionError('');
+      return;
+    }
+
+    setBusyId(task.id);
+    setActionError('');
+    setApplySuccessId('');
+    try {
+      await applyToTask({
+        task,
+        workerProfile: profile,
+        message: 'Hi! I saved this gig and would love to help on the scheduled date.',
+        guidanceAcknowledged: true,
+      });
+      await refresh();
+      setGuidancePromptTaskId('');
+      setGuidanceChecked(false);
+      setApplySuccessId(task.id);
+    } catch (err) {
+      setActionError(err.message || 'Could not apply to this gig.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   return (
     <PageShell>
       <div className="stack-lg">
         <div className="stack-sm" style={{ gap: '4px' }}>
           <h1>My Applications</h1>
           <p className="text-muted">
-            Track your pending, accepted, rejected, and withdrawn gig applications.
+            Track submitted applications and apply to gigs you saved for later.
           </p>
         </div>
 
+        <div className="tabs" role="tablist" aria-label="Applications and saved gigs">
+          <Chip
+            role="tab"
+            aria-selected={activeTab === 'applied'}
+            active={activeTab === 'applied'}
+            onClick={() => handleTabChange('applied')}
+          >
+            Applied ({applications.length})
+          </Chip>
+          <Chip
+            role="tab"
+            aria-selected={activeTab === 'saved'}
+            active={activeTab === 'saved'}
+            onClick={() => handleTabChange('saved')}
+          >
+            Saved ({savedGigIds.length})
+          </Chip>
+        </div>
+
         {error && <div className="notice notice--error">{error}</div>}
+        {savedError && <div className="notice notice--error">{savedError}</div>}
         {actionError && <div className="notice notice--error">{actionError}</div>}
 
-        {loading ? (
-          <p className="text-muted">Loading your applications…</p>
-        ) : applications.length === 0 ? (
+        {activeTab === 'applied' ? (
+          loading ? (
+            <p className="text-muted">Loading your applications…</p>
+          ) : applications.length === 0 ? (
+            <EmptyState
+              title="No applications yet"
+              message="Browse open gigs and send a short intro note to apply."
+              action={
+                <Link to="/tasks" className="niva-btn niva-btn--primary">
+                  Browse gigs
+                </Link>
+              }
+            />
+          ) : (
+            <div className="grid-cards">
+              {applications.map((app) => {
+                const task = app.task;
+                const isCompleted = task?.status === TASK_STATUSES.COMPLETED;
+                const canReview =
+                  app.status === APPLICATION_STATUSES.ACCEPTED && isCompleted;
+
+                return (
+                  <Card key={app.id} className="stack-md">
+                    <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                      <div className="row-wrap" style={{ gap: '6px' }}>
+                        <Badge variant={app.status}>
+                          {formatStatusLabel(app.status)}
+                        </Badge>
+                        {isCompleted && (
+                          <Badge variant="completed">Gig completed</Badge>
+                        )}
+                        {task?.paymentStatus === 'simulated_paid' && (
+                          <Badge variant="completed">Paid (simulated)</Badge>
+                        )}
+                      </div>
+
+                      {task && (
+                        <span className="task-card__pay">
+                          {formatPay(task.pay, task.payType)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="stack-sm" style={{ gap: '4px' }}>
+                      <Link to={`/tasks/${app.taskId}`} style={{ color: 'inherit' }}>
+                        <h3 className="task-card__title">
+                          {task?.title || 'Gig listing'}
+                        </h3>
+                      </Link>
+                      {task && (
+                        <span className="text-muted">
+                          By {task.posterName} · {formatDate(task.date)}
+                        </span>
+                      )}
+                    </div>
+
+                    <p
+                      className="text-small"
+                      style={{
+                        background: 'var(--bg-oat)',
+                        padding: '10px 12px',
+                        borderRadius: 'var(--r-inner)',
+                      }}
+                    >
+                      “{app.message}”
+                    </p>
+
+                    {app.attachments?.length > 0 && (
+                      <AttachmentList attachments={app.attachments} />
+                    )}
+
+                    <div className="row-wrap" style={{ marginTop: 'auto' }}>
+                      <Link
+                        to={`/tasks/${app.taskId}`}
+                        className="niva-btn niva-btn--outline niva-btn--sm"
+                      >
+                        View gig
+                      </Link>
+
+                      {app.status === APPLICATION_STATUSES.PENDING && (
+                        <Button
+                          variant="danger"
+                          size="sm"
+                          loading={busyId === app.id}
+                          onClick={() => handleWithdraw(app.id)}
+                        >
+                          Withdraw
+                        </Button>
+                      )}
+
+                      {canReview &&
+                        (reviewedMap[app.taskId] ? (
+                          <Badge variant="completed">Reviewed</Badge>
+                        ) : (
+                          <Link
+                            to={`/review/${app.taskId}`}
+                            className="niva-btn niva-btn--primary niva-btn--sm"
+                          >
+                            <Star size={18} strokeWidth={2} />
+                            <span>Leave review</span>
+                          </Link>
+                        ))}
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+          )
+        ) : loadingSaved ? (
+          <p className="text-muted">Loading your saved gigs…</p>
+        ) : savedTasks.length === 0 ? (
           <EmptyState
-            title="No applications yet"
-            message="Browse open gigs and send a short intro note to apply."
+            title="No saved gigs yet"
+            message="Tap the bookmark icon on any gig card while browsing to save it for later."
             action={
               <Link to="/tasks" className="niva-btn niva-btn--primary">
                 Browse gigs
@@ -89,93 +325,155 @@ export function MyApplications() {
           />
         ) : (
           <div className="grid-cards">
-            {applications.map((app) => {
-              const task = app.task;
-              const isCompleted = task?.status === TASK_STATUSES.COMPLETED;
-              const canReview =
-                app.status === APPLICATION_STATUSES.ACCEPTED && isCompleted;
+            {savedTasks.map((task) => {
+              const workMode = getTaskWorkMode(task);
+              const modeVariant =
+                workMode === 'online'
+                  ? 'online'
+                  : workMode === 'either'
+                  ? 'either'
+                  : 'city';
+              const risk = getTaskRiskLevel(task);
+              const riskVariant =
+                risk === RISK_LEVELS.NON_HARM
+                  ? 'minor'
+                  : risk === RISK_LEVELS.POSSIBLY_HARMFUL
+                  ? 'pending'
+                  : 'city';
+              const locationText = requiresLocationForWorkMode(workMode)
+                ? formatLocationLabel(task.city, task.state)
+                : '';
+
+              const isOwn = task.posterId === user?.uid;
+              const existingApp = applications.find((a) => a.taskId === task.id);
+              const isOpen = task.status === TASK_STATUSES.OPEN;
+              const canApplyNow =
+                !isOwn &&
+                !existingApp &&
+                !task.restrictedMinor &&
+                isOpen;
 
               return (
-                <Card key={app.id} className="stack-md">
-                  <div className="row-between" style={{ alignItems: 'flex-start' }}>
+                <Card key={task.id} className="stack-md">
+                  <div className="task-card__row1">
                     <div className="row-wrap" style={{ gap: '6px' }}>
-                      <Badge variant={app.status}>
-                        {formatStatusLabel(app.status)}
+                      <Chip isStatic>{task.category}</Chip>
+                      <Badge variant={modeVariant}>
+                        {formatModeLabel(workMode)}
                       </Badge>
-                      {isCompleted && (
-                        <Badge variant="completed">Gig completed</Badge>
-                      )}
-                      {task?.paymentStatus === 'simulated_paid' && (
-                        <Badge variant="completed">Paid (simulated)</Badge>
-                      )}
+                      <Badge variant={riskVariant}>{formatRiskLabel(risk)}</Badge>
                     </div>
 
-                    {task && (
+                    <div className="task-card__actions">
                       <span className="task-card__pay">
                         {formatPay(task.pay, task.payType)}
                       </span>
-                    )}
+                      <button
+                        type="button"
+                        className="task-card__bookmark task-card__bookmark--saved"
+                        aria-label="Remove saved gig"
+                        aria-pressed={true}
+                        onClick={() => toggleSaveGig(task.id)}
+                      >
+                        <Bookmark
+                          size={18}
+                          strokeWidth={2}
+                          fill="#4F6D4B"
+                          color="#4F6D4B"
+                        />
+                      </button>
+                    </div>
                   </div>
 
                   <div className="stack-sm" style={{ gap: '4px' }}>
-                    <Link to={`/tasks/${app.taskId}`} style={{ color: 'inherit' }}>
-                      <h3 className="task-card__title">
-                        {task?.title || 'Gig listing'}
-                      </h3>
+                    <Link to={`/tasks/${task.id}`} style={{ color: 'inherit' }}>
+                      <h3 className="task-card__title">{task.title}</h3>
                     </Link>
-                    {task && (
-                      <span className="text-muted">
-                        By {task.posterName} · {formatDate(task.date)}
+                    {locationText && (
+                      <span className="task-card__location">
+                        <MapPin size={14} strokeWidth={2} aria-hidden="true" />
+                        <span>{locationText}</span>
                       </span>
                     )}
+                    <span className="text-muted">
+                      By {task.posterName || 'Poster'} · Gig date:{' '}
+                      {formatDate(task.date)}
+                    </span>
                   </div>
 
-                  <p
-                    className="text-small"
-                    style={{
-                      background: 'var(--bg-oat)',
-                      padding: '10px 12px',
-                      borderRadius: 'var(--r-inner)',
-                    }}
-                  >
-                    “{app.message}”
-                  </p>
+                  {applySuccessId === task.id && (
+                    <div className="notice notice--success text-small" role="status">
+                      Application submitted! Track status under the Applied tab.
+                    </div>
+                  )}
 
-                  {app.attachments?.length > 0 && (
-                    <AttachmentList attachments={app.attachments} />
+                  {guidancePromptTaskId === task.id && canApplyNow && (
+                    <div className="safety-callout stack-sm">
+                      <label className="checkbox-row">
+                        <input
+                          type="checkbox"
+                          checked={guidanceChecked}
+                          onChange={(e) => setGuidanceChecked(e.target.checked)}
+                        />
+                        <span>
+                          I have discussed this gig with my parent/guardian and agree to
+                          follow safety guidance.
+                        </span>
+                      </label>
+                      <div className="row-wrap">
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={!guidanceChecked}
+                          loading={busyId === task.id}
+                          onClick={() => handleQuickApply(task, true)}
+                        >
+                          Confirm &amp; apply
+                        </Button>
+                        <button
+                          type="button"
+                          className="niva-btn niva-btn--ghost niva-btn--sm"
+                          onClick={() => {
+                            setGuidancePromptTaskId('');
+                            setGuidanceChecked(false);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
                   )}
 
                   <div className="row-wrap" style={{ marginTop: 'auto' }}>
-                    <Link
-                      to={`/tasks/${app.taskId}`}
-                      className="niva-btn niva-btn--outline niva-btn--sm"
-                    >
-                      View gig
-                    </Link>
-
-                    {app.status === APPLICATION_STATUSES.PENDING && (
+                    {canApplyNow ? (
                       <Button
-                        variant="danger"
+                        variant="primary"
                         size="sm"
-                        loading={busyId === app.id}
-                        onClick={() => handleWithdraw(app.id)}
+                        loading={busyId === task.id}
+                        onClick={() => handleQuickApply(task)}
                       >
-                        Withdraw
+                        Apply now
                       </Button>
+                    ) : isOwn ? (
+                      <Badge variant="open">Your posted gig</Badge>
+                    ) : existingApp ? (
+                      <Badge variant={existingApp.status}>
+                        Applied · {formatStatusLabel(existingApp.status)}
+                      </Badge>
+                    ) : task.restrictedMinor ? (
+                      <Badge variant="city">Age restricted</Badge>
+                    ) : (
+                      <Badge variant={task.status}>
+                        {formatStatusLabel(task.status)}
+                      </Badge>
                     )}
 
-                    {canReview &&
-                      (reviewedMap[app.taskId] ? (
-                        <Badge variant="completed">Reviewed</Badge>
-                      ) : (
-                        <Link
-                          to={`/review/${app.taskId}`}
-                          className="niva-btn niva-btn--primary niva-btn--sm"
-                        >
-                          <Star size={18} strokeWidth={2} />
-                          <span>Leave review</span>
-                        </Link>
-                      ))}
+                    <Link
+                      to={`/tasks/${task.id}`}
+                      className="niva-btn niva-btn--outline niva-btn--sm"
+                    >
+                      View details
+                    </Link>
                   </div>
                 </Card>
               );

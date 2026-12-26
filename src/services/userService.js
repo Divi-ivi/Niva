@@ -1,4 +1,12 @@
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  arrayRemove,
+  arrayUnion,
+  doc,
+  getDoc,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, shouldUseFirestore, storage } from '../firebase';
 import { AGE_TIERS, MAX_BIO_LENGTH, ROLES } from '../utils/constants';
@@ -220,4 +228,72 @@ export async function markAccountVerified(uid, email, authUser = null) {
 
   await updateDoc(userRef, updates);
   return { uid: snap.id, ...snap.data(), ...updates };
+}
+
+function getSavedStorageKey(uid) {
+  return `niva_saved_gigs_v1_${uid}`;
+}
+
+export function getCachedSavedGigIds(uid, profileSaved = []) {
+  const fromProfile = Array.isArray(profileSaved) ? profileSaved : [];
+  if (!uid) return [...new Set(fromProfile)];
+  try {
+    const raw = localStorage.getItem(getSavedStorageKey(uid));
+    if (!raw) return [...new Set(fromProfile)];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...new Set(fromProfile)];
+    // Prefer profile array once populated, merged safely with any local cache
+    return fromProfile.length > 0
+      ? [...new Set([...fromProfile, ...parsed])]
+      : [...new Set(parsed)];
+  } catch {
+    return [...new Set(fromProfile)];
+  }
+}
+
+export function setCachedSavedGigIds(uid, savedIds = []) {
+  if (!uid) return;
+  try {
+    localStorage.setItem(
+      getSavedStorageKey(uid),
+      JSON.stringify([...new Set(savedIds)])
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export async function toggleSavedGig(uid, taskId, currentSavedIds = []) {
+  if (!uid || !taskId) {
+    throw new Error('Log in to save gigs.');
+  }
+
+  const current = Array.isArray(currentSavedIds)
+    ? [...new Set(currentSavedIds)]
+    : [];
+  const alreadySaved = current.includes(taskId);
+  const nextSaved = alreadySaved
+    ? current.filter((id) => id !== taskId)
+    : [...current, taskId];
+
+  setCachedSavedGigIds(uid, nextSaved);
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    if (store.users[uid]) {
+      store.users[uid] = {
+        ...store.users[uid],
+        savedGigs: nextSaved,
+      };
+      saveDemoDb(store);
+    }
+    return { savedIds: nextSaved, isSaved: !alreadySaved };
+  }
+
+  const userRef = doc(db, 'users', uid);
+  await updateDoc(userRef, {
+    savedGigs: alreadySaved ? arrayRemove(taskId) : arrayUnion(taskId),
+  });
+
+  return { savedIds: nextSaved, isSaved: !alreadySaved };
 }

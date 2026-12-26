@@ -1,4 +1,5 @@
 import {
+  Bookmark,
   Briefcase,
   ClipboardList,
   Edit3,
@@ -31,7 +32,13 @@ import { getUserAgeTier } from '../utils/validators';
 export function ProfileView() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, profile: myProfile, refreshProfile, logout } = useAuth();
+  const {
+    user,
+    profile: myProfile,
+    savedGigIds,
+    refreshProfile,
+    logout,
+  } = useAuth();
 
   const targetId = id || user?.uid;
   const isOwnProfile = Boolean(user && targetId === user.uid);
@@ -251,6 +258,33 @@ export function ProfileView() {
                       >
                         <Search size={16} strokeWidth={2} />
                         <span>Browse gigs</span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  <div
+                    className="stack-sm"
+                    style={{
+                      background: 'var(--bg-oat)',
+                      borderRadius: 'var(--r-inner)',
+                      padding: '14px',
+                    }}
+                  >
+                    <div className="row-wrap">
+                      <Bookmark size={18} strokeWidth={2} color="#4F6D4B" />
+                      <strong>Saved Gigs</strong>
+                    </div>
+                    <p className="text-muted">
+                      {savedGigIds.length}{' '}
+                      {savedGigIds.length === 1 ? 'gig saved' : 'gigs saved'} for
+                      later
+                    </p>
+                    <div className="row-wrap">
+                      <Link
+                        to="/my-applications?tab=saved"
+                        className="niva-btn niva-btn--outline niva-btn--sm"
+                      >
+                        Saved Gigs ({savedGigIds.length})
                       </Link>
                     </div>
                   </div>

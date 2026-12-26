@@ -17,10 +17,12 @@ import {
 import { TASK_STATUSES } from '../utils/constants';
 import {
   formatDate,
+  formatLocationLabel,
   formatModeLabel,
   formatPay,
   formatStatusLabel,
 } from '../utils/format';
+import { getTaskWorkMode, requiresLocationForWorkMode } from '../utils/validators';
 
 const TABS = [
   { key: TASK_STATUSES.OPEN, label: 'Open' },
@@ -160,8 +162,16 @@ export function MyTasks() {
                     <Badge variant={task.status}>
                       {formatStatusLabel(task.status)}
                     </Badge>
-                    <Badge variant={task.mode === 'online' ? 'online' : 'city'}>
-                      {formatModeLabel(task.mode, task.city)}
+                    <Badge
+                      variant={
+                        getTaskWorkMode(task) === 'online'
+                          ? 'online'
+                          : getTaskWorkMode(task) === 'either'
+                          ? 'either'
+                          : 'city'
+                      }
+                    >
+                      {formatModeLabel(getTaskWorkMode(task))}
                     </Badge>
                     {task.status === TASK_STATUSES.COMPLETED && (
                       <Badge
@@ -184,6 +194,12 @@ export function MyTasks() {
                   <Link to={`/tasks/${task.id}`} style={{ color: 'inherit' }}>
                     <h3 className="task-card__title">{task.title}</h3>
                   </Link>
+                  {requiresLocationForWorkMode(getTaskWorkMode(task)) &&
+                    formatLocationLabel(task.city, task.state) && (
+                      <span className="text-small">
+                        {formatLocationLabel(task.city, task.state)}
+                      </span>
+                    )}
                   <span className="text-muted">
                     {task.category} · {formatDate(task.date)}
                   </span>

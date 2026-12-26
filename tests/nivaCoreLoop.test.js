@@ -17,10 +17,16 @@ import {
   getOpenTasks,
   getPosterTasks,
   getTaskById,
+  getTasksByIds,
   markTaskCompleted,
   markTaskPaidSimulated,
 } from '../src/services/taskService';
-import { getUserProfile, markAccountVerified } from '../src/services/userService';
+import {
+  getCachedSavedGigIds,
+  getUserProfile,
+  markAccountVerified,
+  toggleSavedGig,
+} from '../src/services/userService';
 import { AGE_TIERS, CATEGORIES, RISK_LEVELS } from '../src/utils/constants';
 import { SEED_TASKS, SEED_USERS } from '../src/utils/seedData';
 import {
@@ -448,6 +454,231 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
 
     const applicantsForMeera = await getApplicationsForTask('task_canva_menu', poster);
     expect(applicantsForMeera.some((a) => a.workerId === worker.uid)).toBe(false);
+  });
+
+  it('supports Online / Offline / Either workMode, required location validation, legacy gig fallback, and State/City filtering', async () => {
+    const authUser = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(authUser.uid);
+
+    // Rejects offline / either gig without state, city, or workLocation
+    await expect(
+      createTask(poster, {
+        title: 'Coach Class 8 science revision',
+        description: 'Review chapter notes either over video call or at our home study table.',
+        category: 'Tutoring',
+        date: '2026-12-18',
+        workMode: 'either',
+        state: '',
+        city: '',
+        workLocation: '',
+        pay: 400,
+        payType: 'fixed',
+      })
+    ).rejects.toThrow(/state/i);
+
+    // Valid Either gig saves workMode='either', legacy mode='offline', and location fields
+    const hybridTask = await createTask(poster, {
+      title: 'Help organize study notes in Kota',
+      description: 'Sort printed mock tests or guide over a call before exams.',
+      category: 'Tutoring',
+      date: '2026-12-18',
+      workMode: 'either',
+      state: 'Rajasthan',
+      city: 'Kota',
+      workLocation: 'Talwandi, near City Mall',
+      pay: 450,
+      payType: 'fixed',
+    });
+    expect(hybridTask.workMode).toBe('either');
+    expect(hybridTask.mode).toBe('offline');
+    expect(hybridTask.state).toBe('Rajasthan');
+    expect(hybridTask.city).toBe('Kota');
+    expect(hybridTask.workLocation).toBe('Talwandi, near City Mall');
+
+    // Legacy gig lacking workMode/state/workLocation hydrates cleanly
+    const { loadDemoDb: loadDb, saveDemoDb: saveDb } = await import(
+      '../src/services/demoStore'
+    );
+    const db = loadDb();
+    db.tasks.task_legacy_old = {
+      id: 'task_legacy_old',
+      posterId: poster.uid,
+      posterName: poster.name,
+      title: 'Legacy Bengaluru shop flyer help',
+      description: 'Old schema task created without workMode or state fields.',
+      category: 'Errands',
+      date: '2026-12-19',
+      mode: 'offline',
+      city: 'Bengaluru',
+      pay: 300,
+      payType: 'fixed',
+      riskLevel: RISK_LEVELS.NON_HARM,
+      status: 'open',
+      createdAt: '2026-11-28T10:00:00.000Z',
+    };
+    saveDb(db);
+
+    const legacyHydrated = await getTaskById('task_legacy_old', poster);
+    expect(legacyHydrated.workMode).toBe('offline');
+    expect(legacyHydrated.state).toBe('Karnataka');
+
+    // Either appears in both Online and Offline browse filters
+    const onlineResults = await getOpenTasks(poster, { workMode: 'online' });
+    expect(onlineResults.some((t) => t.id === hybridTask.id)).toBe(true);
+
+    const offlineKota = await getOpenTasks(poster, {
+      workMode: 'offline',
+      state: 'Rajasthan',
+      city: 'Kota',
+    });
+    expect(offlineKota.some((t) => t.id === hybridTask.id)).toBe(true);
+    expect(offlineKota.every((t) => t.city === 'Kota' && t.state === 'Rajasthan')).toBe(
+      true
+    );
+  });
+
+  it('filters quick chips (Urgent/Today, Under ₹500, ₹500+, No experience needed), sorts (highest pay, closest), and persists saved gigs', async () => {
+    const authUser = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(authUser.uid);
+
+    const under500 = await getOpenTasks(worker, { priceBand: 'under_500' });
+    expect(under500.length).toBeGreaterThan(0);
+    expect(under500.every((t) => Number(t.pay) < 500)).toBe(true);
+
+    const plus500 = await getOpenTasks(worker, { priceBand: '500_plus' });
+    expect(plus500.length).toBeGreaterThan(0);
+    expect(plus500.every((t) => Number(t.pay) >= 500)).toBe(true);
+
+    const urgent = await getOpenTasks(worker, { urgentToday: true });
+    expect(urgent.length).toBeGreaterThanOrEqual(3);
+
+    const noExp = await getOpenTasks(worker, { noExperienceOnly: true });
+    expect(noExp.length).toBeGreaterThan(0);
+    expect(noExp.every((t) => t.riskLevel === RISK_LEVELS.NON_HARM)).toBe(true);
+
+    const byPay = await getOpenTasks(worker, { sortBy: 'highest_pay' });
+    for (let i = 1; i < byPay.length; i += 1) {
+      expect(Number(byPay[i - 1].pay)).toBeGreaterThanOrEqual(Number(byPay[i].pay));
+    }
+
+    // Ananya's profile city is Bengaluru (Karnataka) -> Closest prioritizes Bengaluru first
+    const byClosest = await getOpenTasks(worker, { sortBy: 'closest' });
+    expect(byClosest[0].city).toBe('Bengaluru');
+
+    // Saved / bookmarked gig persistence per user
+    const firstToggle = await toggleSavedGig(worker.uid, 'task_math_tutor', []);
+    expect(firstToggle.isSaved).toBe(true);
+    expect(firstToggle.savedIds).toEqual(['task_math_tutor']);
+    expect(getCachedSavedGigIds(worker.uid)).toContain('task_math_tutor');
+
+    const savedList = await getTasksByIds(
+      [...firstToggle.savedIds, 'task_missing_id'],
+      worker
+    );
+    expect(savedList.map((t) => t.id)).toEqual(['task_math_tutor']);
+    expect(savedList[0].posterName).toBeTruthy();
+
+    // Under-15 minor sees restrictedMinor flag on harmful tasks in Saved list
+    const aaravSnap = loadDemoDb();
+    const youngMinor = aaravSnap.users.user_minor_aarav;
+    const harmfulTask = Object.values(aaravSnap.tasks).find(
+      (t) => t.riskLevel === RISK_LEVELS.HARMFUL
+    );
+    if (youngMinor && harmfulTask) {
+      const restrictedSaved = await getTasksByIds([harmfulTask.id], youngMinor);
+      expect(restrictedSaved[0].restrictedMinor).toBe(true);
+    }
+
+    const secondToggle = await toggleSavedGig(
+      worker.uid,
+      'task_math_tutor',
+      firstToggle.savedIds
+    );
+    expect(secondToggle.isSaved).toBe(false);
+    expect(secondToggle.savedIds).toEqual([]);
+
+    // Newly posted gig stores explicit urgent/dueToday/noExperienceNeeded + smart-detects today's date & legacy gigs
+    const now = new Date();
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+      now.getDate()
+    ).padStart(2, '0')}`;
+    const taggedTask = await createTask(worker, {
+      title: 'Sort class notes cleanly',
+      description: 'Arrange biology PDF notes into 5 clearly named folders.',
+      category: CATEGORIES[0],
+      date: todayIso,
+      workMode: 'online',
+      pay: 350,
+      urgent: true,
+      noExperienceNeeded: true,
+    });
+    expect(taggedTask.urgent).toBe(true);
+    expect(taggedTask.dueToday).toBe(true);
+    expect(taggedTask.noExperienceNeeded).toBe(true);
+
+    const matchedQuick = await getOpenTasks(worker, {
+      urgentToday: true,
+      priceBand: 'under_500',
+      noExperienceOnly: true,
+    });
+    expect(matchedQuick.some((t) => t.id === taggedTask.id)).toBe(true);
+
+    // Older gig without urgent/dueToday/noExperienceNeeded fields falls back cleanly
+    const dbSnap = loadDemoDb();
+    dbSnap.tasks.task_legacy_no_flags = {
+      id: 'task_legacy_no_flags',
+      posterId: 'user_poster_meera',
+      posterName: 'Meera Nair',
+      posterVerified: true,
+      title: 'Organize digital library sheet',
+      description: 'Clean up 40 book titles in a simple Google Sheet.',
+      category: CATEGORIES[0],
+      date: todayIso,
+      mode: 'online',
+      pay: 300,
+      payType: 'fixed',
+      riskLevel: RISK_LEVELS.NON_HARM,
+      status: 'open',
+      createdAt: '2026-11-18T10:00:00.000Z',
+    };
+    const { saveDemoDb } = await import('../src/services/demoStore');
+    saveDemoDb(dbSnap);
+
+    const legacyMatched = await getOpenTasks(worker, {
+      urgentToday: true,
+      noExperienceOnly: true,
+    });
+    expect(legacyMatched.some((t) => t.id === 'task_legacy_no_flags')).toBe(true);
+
+    // Supports deadline date string and experience = 'none' | 'optional'
+    const expNoneDb = loadDemoDb();
+    expNoneDb.tasks.task_exp_optional = {
+      id: 'task_exp_optional',
+      posterId: 'user_poster_meera',
+      posterName: 'Meera Nair',
+      posterVerified: true,
+      title: 'Assist with event seating chart',
+      description: 'Update printed seat numbers before evening check-in.',
+      category: CATEGORIES[12],
+      deadline: todayIso,
+      experience: 'optional',
+      mode: 'offline',
+      city: 'Bengaluru',
+      state: 'Karnataka',
+      pay: 500,
+      payType: 'fixed',
+      riskLevel: RISK_LEVELS.POSSIBLY_HARMFUL,
+      status: 'open',
+      createdAt: '2026-11-18T10:00:00.000Z',
+    };
+    saveDemoDb(expNoneDb);
+
+    const matchedDeadlineExp = await getOpenTasks(worker, {
+      urgentToday: true,
+      priceBand: '500_plus',
+      noExperienceOnly: true,
+    });
+    expect(matchedDeadlineExp.some((t) => t.id === 'task_exp_optional')).toBe(true);
   });
 
   it('keeps firestore.rules permissive for verified users across users, tasks, and applications', () => {

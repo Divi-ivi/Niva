@@ -1,6 +1,7 @@
 import {
   AGE_TIERS,
   BLOCKED_ATTACHMENT_EXTENSIONS,
+  CITY_TO_STATE,
   MAX_ATTACHMENT_BYTES_DEMO,
   MAX_ATTACHMENT_BYTES_FIREBASE,
   MAX_BIO_LENGTH,
@@ -175,13 +176,173 @@ export function validateGuardianConsent({
   };
 }
 
+export function getTaskWorkMode(task) {
+  if (!task) return 'online';
+  if (['online', 'offline', 'either'].includes(task.workMode)) {
+    return task.workMode;
+  }
+  if (task.workMode === 'both' || task.mode === 'either') {
+    return 'either';
+  }
+  return task.mode === 'offline' ? 'offline' : 'online';
+}
+
+export function requiresLocationForWorkMode(workMode) {
+  return workMode === 'offline' || workMode === 'either';
+}
+
+export function taskMatchesWorkMode(task, filterWorkMode = 'all') {
+  const mode = getTaskWorkMode(task);
+  if (!filterWorkMode || filterWorkMode === 'all') return true;
+  if (filterWorkMode === 'online') {
+    return mode === 'online' || mode === 'either';
+  }
+  if (filterWorkMode === 'offline') {
+    return mode === 'offline' || mode === 'either';
+  }
+  return true;
+}
+
+export function inferStateFromCity(city) {
+  const clean = (city || '').trim();
+  if (!clean) return '';
+  return CITY_TO_STATE[clean] || '';
+}
+
+function parseFlexibleDate(value) {
+  if (!value) return null;
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+    if (ymd) {
+      const y = Number(ymd[1]);
+      const m = Number(ymd[2]);
+      const d = Number(ymd[3]);
+      const dt = new Date(y, m - 1, d);
+      return Number.isNaN(dt.getTime()) ? null : dt;
+    }
+    const parsed = new Date(trimmed);
+    return Number.isNaN(parsed.getTime()) ? null : parsed;
+  }
+  if (typeof value?.toDate === 'function') {
+    const dt = value.toDate();
+    return Number.isNaN(dt.getTime()) ? null : dt;
+  }
+  const dt = new Date(value);
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+export function isDateDueToday(dateValue, referenceDate = new Date()) {
+  const parsed = parseFlexibleDate(dateValue);
+  if (!parsed) return false;
+  const taskDay = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate()
+  );
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  return taskDay.getTime() === today.getTime();
+}
+
+export function isTaskUrgentOrToday(task, referenceDate = new Date()) {
+  if (!task) return false;
+  if (task.urgent === true || task.dueToday === true) return true;
+  const parsed = parseFlexibleDate(task.date || task.deadline);
+  if (!parsed) return false;
+
+  const taskDay = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate()
+  );
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const diffDays = Math.round(
+    (taskDay.getTime() - today.getTime()) / (24 * 60 * 60 * 1000)
+  );
+  return diffDays >= 0 && diffDays <= 2;
+}
+
+export function isTaskNoExperienceNeeded(task) {
+  if (!task) return false;
+  if (typeof task.noExperienceNeeded === 'boolean') {
+    return task.noExperienceNeeded;
+  }
+  if (typeof task.noExperienceRequired === 'boolean') {
+    return task.noExperienceRequired;
+  }
+  if (typeof task.experience === 'string') {
+    const exp = task.experience.trim().toLowerCase();
+    if (
+      ['none', 'optional', 'no', 'no experience', 'not required', 'beginner'].includes(
+        exp
+      )
+    ) {
+      return true;
+    }
+    if (exp && !['any', 'flexible'].includes(exp)) {
+      return false;
+    }
+  }
+  const risk = getTaskRiskLevel(task);
+  if (risk !== RISK_LEVELS.NON_HARM) return false;
+  const desc = `${task.title || ''} ${task.description || ''}`;
+  return !/\b(18\+|commercial|experienced|professional)\b/i.test(desc);
+}
+
+export function getTaskProximityScore(task, filters = {}, profile = null) {
+  const mode = getTaskWorkMode(task);
+  const preferredCity =
+    filters.city && filters.city !== 'All'
+      ? filters.city
+      : profile?.city || '';
+  const preferredState =
+    filters.state && filters.state !== 'All'
+      ? filters.state
+      : profile?.state || inferStateFromCity(preferredCity);
+
+  const taskCity = (task.city || '').trim().toLowerCase();
+  const taskState = (
+    (task.state || '').trim() || inferStateFromCity(task.city)
+  ).toLowerCase();
+
+  if (
+    preferredCity &&
+    taskCity &&
+    taskCity === preferredCity.trim().toLowerCase()
+  ) {
+    return 3;
+  }
+  if (
+    preferredState &&
+    taskState &&
+    taskState === preferredState.trim().toLowerCase()
+  ) {
+    return 2;
+  }
+  if (mode === 'online' || mode === 'either') {
+    return 1;
+  }
+  return 0;
+}
+
 export function validateTaskForm({
   title,
   description,
   category,
   date,
+  workMode,
   mode,
+  state,
   city,
+  workLocation,
   pay,
 }) {
   const errors = {};
@@ -197,9 +358,21 @@ export function validateTaskForm({
   if (!date) {
     errors.date = 'Choose a date for this gig.';
   }
-  if (mode === 'offline' && (!city || !city.trim())) {
-    errors.city = 'Select a city for offline gigs.';
+
+  const effectiveMode = workMode || mode || 'online';
+  if (requiresLocationForWorkMode(effectiveMode)) {
+    if (!state || !state.trim()) {
+      errors.state = 'Select a state for this gig.';
+    }
+    if (!city || !city.trim()) {
+      errors.city = 'Select or enter a city for this gig.';
+    }
+    if (!workLocation || workLocation.trim().length < 3) {
+      errors.workLocation =
+        'Enter an area or nearby landmark (exact street address stays private).';
+    }
   }
+
   const numericPay = Number(pay);
   if (!pay || Number.isNaN(numericPay) || numericPay <= 0) {
     errors.pay = 'Enter a valid amount in ₹.';

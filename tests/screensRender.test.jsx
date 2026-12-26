@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
 import { resetDemoDb } from '../src/services/demoStore';
@@ -14,6 +14,7 @@ function setupCleanRoute(path) {
 describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
   beforeEach(() => {
     localStorage.clear();
+    sessionStorage.clear();
     resetDemoDb();
   });
 
@@ -235,11 +236,18 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByText('Browse gigs')).toBeTruthy();
     });
 
-    // Category tabs include Painting and Cleaning
-    expect(screen.getByRole('tab', { name: 'Painting' })).toBeTruthy();
-    expect(screen.getByRole('tab', { name: 'Cleaning' })).toBeTruthy();
+    // Category chips removed from Browse bar and moved inside Filters drawer
+    expect(screen.queryByRole('tab', { name: 'Painting' })).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Cleaning' })).toBeNull();
 
-    fireEvent.click(screen.getByRole('tab', { name: 'Painting' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open filters' }));
+    const categorySelect = screen.getByLabelText('Category');
+    expect(categorySelect.textContent).toContain('All Categories');
+    expect(categorySelect.textContent).toContain('Painting');
+    expect(categorySelect.textContent).toContain('Cleaning');
+
+    fireEvent.change(categorySelect, { target: { value: 'Painting' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply Filters' }));
     await waitFor(() => {
       expect(screen.getByText(/Hand-paint 2 wooden table-top welcome signs/i)).toBeTruthy();
     });
@@ -264,6 +272,9 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       target: { value: '2026-12-12' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
+    fireEvent.change(screen.getByLabelText(/Work location/i), {
+      target: { value: 'Indiranagar, near 12th Main' },
+    });
     fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
       target: { value: '450' },
     });
@@ -401,6 +412,277 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back to log in' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeTruthy();
+    });
+  });
+
+  it('supports Online / Offline / Either mode posting, Browse toggle persistence, dependent State/City filters, and card/detail display', async () => {
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Ananya (18+)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    // Post an Either gig with Rajasthan / Kota / Work Location
+    cleanup();
+    setupCleanRoute('/tasks/new');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
+    });
+
+    fireEvent.change(screen.getByLabelText('Gig title'), {
+      target: { value: 'Prepare weekly biology quiz bank' },
+    });
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Compile 30 multiple choice questions either online or at our study center.' },
+    });
+    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
+      target: { value: '2026-12-20' },
+    });
+    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+      target: { value: '600' },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Either' }));
+    expect(screen.getByText(/Can be done over a call or in person/i)).toBeTruthy();
+
+    // Clears prefilled profile state/city to test required inline validation
+    fireEvent.change(screen.getByLabelText(/State/i), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
+    expect(screen.getByText('Select a state for this gig.')).toBeTruthy();
+    expect(screen.getByText(/Enter an area or nearby landmark/i)).toBeTruthy();
+
+    // Switching back to Online hides & clears location without validation errors
+    fireEvent.click(screen.getByRole('button', { name: 'Online' }));
+    expect(screen.queryByLabelText(/Work location/i)).toBeNull();
+
+    // Switch back to Either and fill Rajasthan -> Kota -> Talwandi
+    fireEvent.click(screen.getByRole('button', { name: 'Either' }));
+    fireEvent.change(screen.getByLabelText(/State/i), {
+      target: { value: 'Rajasthan' },
+    });
+    fireEvent.change(screen.getByLabelText(/City/i), {
+      target: { value: 'Kota' },
+    });
+    fireEvent.change(screen.getByLabelText(/Work location/i), {
+      target: { value: 'Talwandi, near City Mall' },
+    });
+    fireEvent.click(screen.getByLabelText(/No experience needed/i));
+    fireEvent.click(screen.getByLabelText(/Urgent \/ needed today/i));
+    fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'My Posted Gigs' })).toBeTruthy();
+      expect(screen.getByText('Prepare weekly biology quiz bank')).toBeTruthy();
+    });
+
+    // Browse screen: Search + 3D Online only switch + Filters (n) + compact quick chips only
+    cleanup();
+    setupCleanRoute('/tasks');
+    await waitFor(() => {
+      expect(screen.getByText('Prepare weekly biology quiz bank')).toBeTruthy();
+    });
+
+    // Wide Work Mode bar, inline State/City, Category tabs, and inline Sort are moved into Filters
+    expect(screen.queryByRole('group', { name: 'Work mode filter' })).toBeNull();
+    expect(screen.queryByLabelText('Filter by state')).toBeNull();
+    expect(screen.queryByRole('tab', { name: 'Tutoring' })).toBeNull();
+    expect(screen.queryByLabelText('Sort gigs')).toBeNull();
+
+    const onlineSwitch = screen.getByRole('switch', { name: 'Online only' });
+    expect(onlineSwitch.getAttribute('aria-checked')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Urgent / Today' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Under ₹500' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '₹500+' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'No experience needed' })).toBeTruthy();
+
+    // Card shows Either (Online / Offline) + Kota, Rajasthan, but NOT landmark detail yet
+    expect(screen.getAllByText('Either (Online / Offline)').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Kota, Rajasthan').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Talwandi, near City Mall')).toBeNull();
+
+    // 3D Online only switch toggles aria-checked and keeps Online + Either gigs visible
+    fireEvent.click(onlineSwitch);
+    await waitFor(() => {
+      expect(
+        screen.getByRole('switch', { name: 'Online only' }).getAttribute('aria-checked')
+      ).toBe('true');
+      expect(screen.getByText('Prepare weekly biology quiz bank')).toBeTruthy();
+    });
+
+    // Turn Online only off and open Filters drawer for Quick Filters + Offline + Rajasthan -> Kota + Sort by Highest pay
+    fireEvent.click(screen.getByRole('switch', { name: 'Online only' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open filters' }));
+
+    const drawerDialog = screen.getByRole('dialog', { name: 'Filter gigs' });
+    const drawer = within(drawerDialog);
+    expect(drawerDialog).toBeTruthy();
+    expect(drawer.getByLabelText('Category').textContent).toContain('All Categories');
+    expect(drawer.getByLabelText('Sort by').textContent).toContain('Highest pay');
+
+    // Quick Filters inside Filters drawer: multi-select + mutual exclusion between Under ₹500 and ₹500+
+    const drawerUnder500 = drawer.getByRole('button', { name: 'Under ₹500' });
+    const drawerPlus500 = drawer.getByRole('button', { name: '₹500+' });
+    const drawerUrgent = drawer.getByRole('button', { name: 'Urgent / Today' });
+    const drawerNoExp = drawer.getByRole('button', { name: 'No experience needed' });
+
+    fireEvent.click(drawerUrgent);
+    fireEvent.click(drawerUnder500);
+    expect(drawerUnder500.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(drawerPlus500);
+    expect(drawerPlus500.getAttribute('aria-pressed')).toBe('true');
+    expect(drawerUnder500.getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(drawerNoExp);
+    expect(drawerUrgent.getAttribute('aria-pressed')).toBe('true');
+    expect(drawerNoExp.getAttribute('aria-pressed')).toBe('true');
+
+    fireEvent.click(drawer.getByRole('button', { name: 'Offline' }));
+    fireEvent.change(drawer.getByLabelText('State'), {
+      target: { value: 'Rajasthan' },
+    });
+
+    const citySelect = drawer.getByLabelText('City');
+    expect(citySelect.textContent).toContain('Kota');
+    expect(citySelect.textContent).toContain('Jodhpur');
+    expect(citySelect.textContent).not.toContain('Bengaluru');
+
+    fireEvent.change(citySelect, { target: { value: 'Kota' } });
+    fireEvent.change(drawer.getByLabelText('Sort by'), {
+      target: { value: 'highest_pay' },
+    });
+    fireEvent.click(drawer.getByRole('button', { name: 'Apply Filters' }));
+
+    await waitFor(() => {
+      // 3 quick filters (Urgent, ₹500+, No experience) + Offline + Rajasthan + Kota + Sort by = 7
+      expect(screen.getByRole('button', { name: 'Open filters' }).textContent).toContain(
+        'Filters (7)'
+      );
+      expect(
+        screen.getByRole('button', { name: 'Urgent / Today' }).getAttribute('aria-pressed')
+      ).toBe('true');
+      expect(
+        screen.getByRole('button', { name: '₹500+' }).getAttribute('aria-pressed')
+      ).toBe('true');
+      expect(
+        screen.getByRole('button', { name: 'No experience needed' }).getAttribute('aria-pressed')
+      ).toBe('true');
+      expect(screen.getByText('Prepare weekly biology quiz bank')).toBeTruthy();
+      expect(screen.queryByText(/Bake & pack 40 festive cookie/i)).toBeNull();
+    });
+
+    // Bookmark the gig on Browse
+    const saveButtons = screen.getAllByRole('button', { name: 'Save gig' });
+    fireEvent.click(saveButtons[0]);
+    await waitFor(() => {
+      expect(screen.getAllByRole('button', { name: 'Remove saved gig' }).length).toBeGreaterThan(0);
+    });
+
+    // Open gig detail -> shows workLocation -> Back preserves drawer & quick filters
+    fireEvent.click(screen.getByText('Prepare weekly biology quiz bank'));
+    await waitFor(() => {
+      expect(screen.getByText('Talwandi, near City Mall')).toBeTruthy();
+    });
+    expect(screen.getAllByText('Kota, Rajasthan').length).toBeGreaterThan(0);
+
+    cleanup();
+    setupCleanRoute('/tasks');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Open filters' }).textContent).toContain(
+        'Filters (7)'
+      );
+    });
+
+    // Drawer Reset clears both quick filters and location/sort filters at once
+    fireEvent.click(screen.getByRole('button', { name: 'Open filters' }));
+    const drawerToReset = within(screen.getByRole('dialog', { name: 'Filter gigs' }));
+    expect(
+      drawerToReset.getByRole('button', { name: 'Urgent / Today' }).getAttribute('aria-pressed')
+    ).toBe('true');
+    fireEvent.click(drawerToReset.getByRole('button', { name: 'Reset' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Open filters' }).textContent).toBe('Filters');
+      expect(
+        screen.getByRole('button', { name: 'Urgent / Today' }).getAttribute('aria-pressed')
+      ).toBe('false');
+    });
+
+    // Filter to Offline + Bikaner via drawer -> triggers smart empty state with Switch to Online gigs & Post a gig
+    fireEvent.click(screen.getByRole('button', { name: 'Open filters' }));
+    const bikanerDrawer = within(screen.getByRole('dialog', { name: 'Filter gigs' }));
+    fireEvent.click(bikanerDrawer.getByRole('button', { name: 'Offline' }));
+    fireEvent.change(bikanerDrawer.getByLabelText('State'), {
+      target: { value: 'Rajasthan' },
+    });
+    fireEvent.change(bikanerDrawer.getByLabelText('City'), {
+      target: { value: 'Bikaner' },
+    });
+    fireEvent.click(bikanerDrawer.getByRole('button', { name: 'Apply Filters' }));
+
+    await waitFor(() => {
+      expect(screen.getByText('No matching offline gigs right now')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Switch to Online gigs' })).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Post a gig' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Clear filters' })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to Online gigs' }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole('switch', { name: 'Online only' }).getAttribute('aria-checked')
+      ).toBe('true');
+      expect(screen.getByText('Prepare weekly biology quiz bank')).toBeTruthy();
+    });
+
+    // Profile links Saved Gigs (1) directly to My Applications -> Saved tab
+    cleanup();
+    setupCleanRoute('/profile/user_worker_ananya');
+    await waitFor(() => {
+      expect(screen.getByText('Saved Gigs')).toBeTruthy();
+      expect(screen.getByRole('link', { name: /Saved Gigs \(1\)/i })).toBeTruthy();
+    });
+
+    // My Applications hosts Applied | Saved tabs; own bookmarked gig can be removed -> empty state with Browse gigs
+    cleanup();
+    setupCleanRoute('/my-applications?tab=saved');
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /Applied \(2\)/i })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /Saved \(1\)/i })).toBeTruthy();
+      expect(screen.getByText('Prepare weekly biology quiz bank')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove saved gig' }));
+    await waitFor(() => {
+      expect(screen.getByText('No saved gigs yet')).toBeTruthy();
+      expect(screen.getByRole('link', { name: 'Browse gigs' })).toBeTruthy();
+    });
+
+    // Click "Browse gigs", bookmark another poster's open gig, and use one-tap Apply now directly from Saved tab
+    fireEvent.click(screen.getByRole('link', { name: 'Browse gigs' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Search gigs')).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText('Search gigs'), {
+      target: { value: 'Storybook reading' },
+    });
+    await waitFor(() => {
+      expect(screen.getByText('Storybook reading & pronunciation practice for Grade 3')).toBeTruthy();
+    });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Save gig' })[0]);
+
+    cleanup();
+    setupCleanRoute('/my-applications?tab=saved');
+    await waitFor(() => {
+      expect(screen.getByText('Storybook reading & pronunciation practice for Grade 3')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Apply now' })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Apply now' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Application submitted!/i)).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: /Applied \(3\)/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Storybook reading & pronunciation practice for Grade 3')).toBeTruthy();
     });
   });
 });

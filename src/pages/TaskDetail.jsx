@@ -1,4 +1,4 @@
-import { ArrowLeft, Calendar, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Calendar, MapPin, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
@@ -23,6 +23,7 @@ import { getTaskById } from '../services/taskService';
 import { AGE_TIERS, RISK_LEVELS } from '../utils/constants';
 import {
   formatDate,
+  formatLocationLabel,
   formatModeLabel,
   formatPay,
   formatRiskLabel,
@@ -30,8 +31,10 @@ import {
 } from '../utils/format';
 import {
   getTaskRiskLevel,
+  getTaskWorkMode,
   getUserAgeTier,
   needsTaskGuidance,
+  requiresLocationForWorkMode,
 } from '../utils/validators';
 
 export function TaskDetail() {
@@ -139,6 +142,13 @@ export function TaskDetail() {
     !existingApp;
 
   const taskRisk = task ? getTaskRiskLevel(task) : RISK_LEVELS.NON_HARM;
+  const workMode = task ? getTaskWorkMode(task) : 'online';
+  const showLocation = task ? requiresLocationForWorkMode(workMode) : false;
+  const locationText =
+    showLocation && task ? formatLocationLabel(task.city, task.state) : '';
+  const modeVariant =
+    workMode === 'online' ? 'online' : workMode === 'either' ? 'either' : 'city';
+
   const riskVariant =
     taskRisk === RISK_LEVELS.NON_HARM
       ? 'minor'
@@ -204,9 +214,7 @@ export function TaskDetail() {
               <div className="row-between" style={{ alignItems: 'flex-start' }}>
                 <div className="row-wrap">
                   <Chip isStatic>{task.category}</Chip>
-                  <Badge variant={task.mode === 'online' ? 'online' : 'city'}>
-                    {formatModeLabel(task.mode, task.city)}
-                  </Badge>
+                  <Badge variant={modeVariant}>{formatModeLabel(workMode)}</Badge>
                   <Badge variant={riskVariant}>{formatRiskLabel(taskRisk)}</Badge>
                   <Badge variant={task.status}>{formatStatusLabel(task.status)}</Badge>
                 </div>
@@ -242,6 +250,25 @@ export function TaskDetail() {
                 <Calendar size={18} strokeWidth={2} />
                 <span>Gig date: {formatDate(task.date)}</span>
               </div>
+
+              {showLocation && (locationText || task.workLocation) && (
+                <div className="notice notice--info stack-sm" style={{ gap: '4px' }}>
+                  <div className="row-wrap">
+                    <MapPin size={18} strokeWidth={2} color="#4F6D4B" />
+                    <strong>
+                      {locationText || 'In-person location'}
+                    </strong>
+                  </div>
+                  {task.workLocation && (
+                    <span className="text-small">
+                      Area / landmark: <strong>{task.workLocation}</strong>
+                    </span>
+                  )}
+                  <span className="text-muted">
+                    Exact street address is shared privately only after an application is accepted.
+                  </span>
+                </div>
+              )}
             </Card>
 
             {/* Description card */}

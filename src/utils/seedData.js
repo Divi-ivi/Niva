@@ -154,14 +154,54 @@ export const SEED_USERS = [
   },
 ];
 
+const DEFAULT_LANDMARK_BY_CITY = {
+  Bengaluru: 'Indiranagar, near 100 Feet Road',
+  Pune: 'Kothrud, near Karve Statue',
+  Mumbai: 'Bandra West, near Hill Road',
+  Kota: 'Talwandi, near City Mall',
+  Jodhpur: 'Sardarpura, near B Road',
+};
+
+const SEED_CITY_TO_STATE = {
+  Bengaluru: 'Karnataka',
+  Pune: 'Maharashtra',
+  Mumbai: 'Maharashtra',
+  Kota: 'Rajasthan',
+  Jodhpur: 'Rajasthan',
+};
+
+function offsetDaysIso(offsetDays = 0) {
+  const d = new Date();
+  d.setDate(d.getDate() + offsetDays);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function makeTask(overrides) {
+  const mode = overrides.mode || 'online';
+  const workMode = overrides.workMode || mode;
+  const city = workMode === 'online' ? '' : overrides.city || '';
+  const state =
+    workMode === 'online'
+      ? ''
+      : overrides.state || SEED_CITY_TO_STATE[city] || '';
+  const workLocation =
+    workMode === 'online'
+      ? ''
+      : overrides.workLocation || DEFAULT_LANDMARK_BY_CITY[city] || '';
+
   return {
     posterId: 'user_poster_meera',
     posterName: 'Meera Nair',
     posterPhotoURL: '',
     posterVerified: true,
     posterRating: 4.9,
-    city: '',
+    city,
+    state,
+    workLocation,
+    workMode,
     payType: 'fixed',
     riskLevel: 'non_harm',
     minorFriendly: true,
@@ -170,6 +210,11 @@ function makeTask(overrides) {
     paymentStatus: 'unpaid',
     attachments: [],
     ...overrides,
+    mode: workMode === 'online' ? 'online' : 'offline',
+    workMode,
+    state,
+    city,
+    workLocation,
   };
 }
 
@@ -199,7 +244,9 @@ export const SEED_TASKS = [
     description:
       'Two friendly 45-minute video sessions reading short English stories together and practicing clear pronunciation from home.',
     category: 'Tutoring',
-    date: '2026-12-04',
+    date: offsetDaysIso(0),
+    urgent: true,
+    noExperienceRequired: true,
     mode: 'online',
     pay: 400,
     riskLevel: 'non_harm',
@@ -772,14 +819,40 @@ export const SEED_TASKS = [
     posterRating: 4.2,
     title: 'Write simple large-font tablet guide for grandparents',
     description:
-      'Create a 3-page illustrated PDF showing how to join video calls and enlarge text on an Android tablet.',
+      'Create a 3-page illustrated PDF showing how to join video calls and enlarge text on an Android tablet—walk us through on a call or in person.',
     category: 'Tech & Social Help',
-    date: '2026-12-13',
-    mode: 'online',
+    date: offsetDaysIso(1),
+    urgent: true,
+    noExperienceRequired: true,
+    workMode: 'either',
+    mode: 'offline',
+    state: 'Rajasthan',
+    city: 'Kota',
+    workLocation: 'Talwandi, near City Mall',
     pay: 400,
     riskLevel: 'non_harm',
     minorFriendly: true,
     createdAt: '2026-11-20T11:30:00.000Z',
+  }),
+  makeTask({
+    id: 'task_jodhpur_study_schedule',
+    posterId: 'user_poster_rohan',
+    posterName: 'Rohan Kulkarni',
+    posterRating: 4.7,
+    title: 'Set up weekly Class 7 study planner & flashcard folders',
+    description:
+      'Help organize subject folders, label notebooks, and review weekly homework checklists—either on a quick video call or at our home study table.',
+    category: 'Tutoring',
+    date: '2026-12-11',
+    workMode: 'either',
+    mode: 'offline',
+    state: 'Rajasthan',
+    city: 'Jodhpur',
+    workLocation: 'Sardarpura, near B Road',
+    pay: 350,
+    riskLevel: 'non_harm',
+    minorFriendly: true,
+    createdAt: '2026-11-21T16:15:00.000Z',
   }),
 
   // 13. Event Help (3 open)
@@ -792,7 +865,9 @@ export const SEED_TASKS = [
     description:
       'Sit at the community hall entrance table from 10 AM–1 PM, tick off guest names on a clipboard, and hand out paper badges.',
     category: 'Event Help',
-    date: '2026-12-07',
+    date: offsetDaysIso(0),
+    urgent: true,
+    noExperienceRequired: true,
     mode: 'offline',
     city: 'Pune',
     pay: 500,

@@ -146,6 +146,11 @@ export function resetDemoDb() {
   saveDemoDb(fresh);
   localStorage.removeItem(LEGACY_STORAGE_KEY);
   localStorage.removeItem(AUTH_KEY);
+  try {
+    sessionStorage.removeItem('niva_browse_filters_v1');
+  } catch {
+    // ignore storage errors in non-browser envs
+  }
   notifyDemoAuth(null);
   return fresh;
 }

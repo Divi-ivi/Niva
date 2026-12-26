@@ -1,5 +1,6 @@
 import { ShieldAlert } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { FilterBar } from '../components/task/FilterBar';
 import { FilterDrawer } from '../components/task/FilterDrawer';
@@ -8,22 +9,47 @@ import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../hooks/useTasks';
-import { AGE_TIERS } from '../utils/constants';
+import { AGE_TIERS, PRICE_BANDS } from '../utils/constants';
 import { getUserAgeTier } from '../utils/validators';
+
+const BROWSE_FILTERS_KEY = 'niva_browse_filters_v1';
 
 const DEFAULT_FILTERS = {
   search: '',
   category: 'All',
   workMode: 'all',
+  onlineOnly: false,
+  urgentToday: false,
+  priceBand: PRICE_BANDS.ALL,
+  noExperienceOnly: false,
+  state: 'All',
   city: 'All',
   minPay: '',
   minorFriendlyOnly: false,
+  sortBy: 'newest',
 };
 
+function loadInitialFilters() {
+  try {
+    const raw = sessionStorage.getItem(BROWSE_FILTERS_KEY);
+    return raw ? { ...DEFAULT_FILTERS, ...JSON.parse(raw) } : DEFAULT_FILTERS;
+  } catch {
+    return DEFAULT_FILTERS;
+  }
+}
+
 export function Browse() {
-  const { profile } = useAuth();
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
+  const { profile, savedGigIds, toggleSaveGig } = useAuth();
+  const [filters, setFilters] = useState(loadInitialFilters);
   const [drawerOpen, setDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem(BROWSE_FILTERS_KEY, JSON.stringify(filters));
+    } catch {
+      // ignore session storage errors
+    }
+  }, [filters]);
 
   const { tasks, loading, error } = useTasks({
     mode: 'browse',
@@ -34,10 +60,15 @@ export function Browse() {
   const ageTier = getUserAgeTier(profile);
   const isMinor = ageTier === AGE_TIERS.YOUNG_MINOR || ageTier === AGE_TIERS.OLDER_MINOR;
 
-  const activeFilterCount = [
+  const activeDrawerCount = [
     filters.category !== 'All',
     filters.workMode !== 'all',
+    filters.state !== 'All',
     filters.city !== 'All',
+    filters.sortBy !== 'newest',
+    Boolean(filters.urgentToday),
+    filters.priceBand !== PRICE_BANDS.ALL,
+    Boolean(filters.noExperienceOnly),
     Boolean(filters.minPay),
     Boolean(filters.minorFriendlyOnly && !isMinor),
   ].filter(Boolean).length;
@@ -45,6 +76,44 @@ export function Browse() {
   function resetFilters() {
     setFilters(DEFAULT_FILTERS);
   }
+
+  function switchToOnlineGigs() {
+    setFilters((prev) => ({
+      ...prev,
+      onlineOnly: true,
+      workMode: 'online',
+      state: 'All',
+      city: 'All',
+    }));
+  }
+
+  function handleToggleOnlineOnly() {
+    setFilters((prev) => {
+      const nextOnlineOnly = !prev.onlineOnly;
+      return {
+        ...prev,
+        onlineOnly: nextOnlineOnly,
+        workMode: nextOnlineOnly
+          ? 'online'
+          : prev.workMode === 'online'
+          ? 'all'
+          : prev.workMode,
+      };
+    });
+  }
+
+  function handleTogglePriceBand(band) {
+    setFilters((prev) => ({
+      ...prev,
+      priceBand: prev.priceBand === band ? PRICE_BANDS.ALL : band,
+    }));
+  }
+
+  const isOfflineOrLocationFiltered =
+    !filters.onlineOnly &&
+    (filters.workMode === 'offline' ||
+      filters.state !== 'All' ||
+      filters.city !== 'All');
 
   return (
     <PageShell>
@@ -81,12 +150,25 @@ export function Browse() {
         <FilterBar
           search={filters.search}
           onSearchChange={(search) => setFilters((prev) => ({ ...prev, search }))}
-          selectedCategory={filters.category}
-          onCategoryChange={(category) =>
-            setFilters((prev) => ({ ...prev, category }))
+          onlineOnly={filters.onlineOnly}
+          onToggleOnlineOnly={handleToggleOnlineOnly}
+          urgentToday={filters.urgentToday}
+          onToggleUrgentToday={() =>
+            setFilters((prev) => ({ ...prev, urgentToday: !prev.urgentToday }))
           }
+          priceBand={filters.priceBand}
+          onTogglePriceBand={handleTogglePriceBand}
+          noExperienceOnly={filters.noExperienceOnly}
+          onToggleNoExperienceOnly={() =>
+            setFilters((prev) => ({
+              ...prev,
+              noExperienceOnly: !prev.noExperienceOnly,
+            }))
+          }
+          resultCount={tasks.length}
+          loading={loading}
           onOpenDrawer={() => setDrawerOpen(true)}
-          activeFilterCount={activeFilterCount}
+          activeDrawerCount={activeDrawerCount}
         />
 
         {error && <div className="notice notice--error">{error}</div>}
@@ -95,18 +177,56 @@ export function Browse() {
           <p className="text-muted">Finding available gigs…</p>
         ) : tasks.length === 0 ? (
           <EmptyState
-            title="No gigs match your filters"
-            message="No gigs match your filters - try widening them."
+            title={
+              isOfflineOrLocationFiltered
+                ? 'No matching offline gigs right now'
+                : 'No gigs match your filters'
+            }
+            message={
+              isOfflineOrLocationFiltered
+                ? 'No matching offline gigs right now — switch to online gigs or post one yourself.'
+                : 'Try adjusting your search or reset your active filters.'
+            }
             action={
-              <Button variant="outline" onClick={resetFilters}>
-                Reset filters
-              </Button>
+              <div className="row-wrap" style={{ justifyContent: 'center' }}>
+                {isOfflineOrLocationFiltered ? (
+                  <>
+                    <Button variant="primary" onClick={switchToOnlineGigs}>
+                      Switch to Online gigs
+                    </Button>
+                    <Link to="/tasks/new" className="niva-btn niva-btn--outline">
+                      Post a gig
+                    </Link>
+                    <button
+                      type="button"
+                      className="niva-btn niva-btn--ghost"
+                      onClick={resetFilters}
+                    >
+                      Clear filters
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <Button variant="primary" onClick={resetFilters}>
+                      Reset filters
+                    </Button>
+                    <Link to="/tasks/new" className="niva-btn niva-btn--outline">
+                      Post a gig
+                    </Link>
+                  </>
+                )}
+              </div>
             }
           />
         ) : (
           <div className="grid-cards">
             {tasks.map((task) => (
-              <TaskCard key={task.id} task={task} />
+              <TaskCard
+                key={task.id}
+                task={task}
+                isSaved={savedGigIds.includes(task.id)}
+                onToggleSave={toggleSaveGig}
+              />
             ))}
           </div>
         )}
@@ -117,7 +237,13 @@ export function Browse() {
         onClose={() => setDrawerOpen(false)}
         filters={filters}
         isMinorWorker={isMinor}
-        onApply={(next) => setFilters((prev) => ({ ...prev, ...next }))}
+        onApply={(next) =>
+          setFilters((prev) => ({
+            ...prev,
+            ...next,
+            onlineOnly: next.workMode === 'online',
+          }))
+        }
         onReset={resetFilters}
       />
     </PageShell>

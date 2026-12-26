@@ -47,10 +47,22 @@ export function getInitials(name) {
   return (words[0][0] + words[words.length - 1][0]).toUpperCase();
 }
 
-export function formatModeLabel(mode, city) {
-  if (mode === 'online') return 'Online';
-  if (mode === 'both') return city ? `Online & ${city}` : 'Online & Offline';
-  return city || 'City';
+export function formatModeLabel(modeOrWorkMode, city, state) {
+  if (modeOrWorkMode === 'online') return 'Online';
+  if (modeOrWorkMode === 'either') return 'Either (Online / Offline)';
+  if (modeOrWorkMode === 'both') {
+    return city ? `Online & ${city}` : 'Online & Offline';
+  }
+  if (modeOrWorkMode === 'offline') return 'Offline';
+  if (city && state) return `${city}, ${state}`;
+  return city || 'Offline';
+}
+
+export function formatLocationLabel(city, state) {
+  const cleanCity = (city || '').trim();
+  const cleanState = (state || '').trim();
+  if (cleanCity && cleanState) return `${cleanCity}, ${cleanState}`;
+  return cleanCity || cleanState || '';
 }
 
 export function formatStatusLabel(status) {

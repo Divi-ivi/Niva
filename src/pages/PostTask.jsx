@@ -12,39 +12,88 @@ import { createTask } from '../services/taskService';
 import {
   CATEGORIES,
   CATEGORY_DEFAULT_RISK,
-  CITIES,
+  INDIA_STATES_CITIES,
   PAY_TYPES,
   RISK_LEVELS,
+  STATES,
   TASK_MODES,
 } from '../utils/constants';
 import { formatRiskLabel } from '../utils/format';
-import { deriveTaskRisk, validateTaskForm } from '../utils/validators';
+import {
+  deriveTaskRisk,
+  inferStateFromCity,
+  isDateDueToday,
+  requiresLocationForWorkMode,
+  validateTaskForm,
+} from '../utils/validators';
 
 export function PostTask() {
   const { profile } = useAuth();
   const navigate = useNavigate();
 
+  const initialCity = profile?.city || '';
+  const initialState = inferStateFromCity(initialCity);
+
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [date, setDate] = useState('');
-  const [mode, setMode] = useState('online');
-  const [city, setCity] = useState(profile?.city || CITIES[0]);
+  const [workMode, setWorkMode] = useState('online');
+  const [state, setState] = useState(initialState);
+  const [city, setCity] = useState(initialCity);
+  const [customCity, setCustomCity] = useState('');
+  const [workLocation, setWorkLocation] = useState('');
   const [pay, setPay] = useState('');
   const [payType, setPayType] = useState('fixed');
   const [hasCookingBakingOrElectrical, setHasCookingBakingOrElectrical] = useState(false);
   const [hasPhysicalOrPossiblyHarmful, setHasPhysicalOrPossiblyHarmful] = useState(false);
+  const [urgent, setUrgent] = useState(false);
+  const [noExperienceNeeded, setNoExperienceNeeded] = useState(false);
   const [attachmentFiles, setAttachmentFiles] = useState([]);
 
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [loading, setLoading] = useState(false);
 
+  const needsLocation = requiresLocationForWorkMode(workMode);
+  const availableCities = state ? INDIA_STATES_CITIES[state] || [] : [];
+  const isCustomCityMode = state === 'Other' || city === 'Other';
+  const resolvedCity = isCustomCityMode ? customCity.trim() : city;
+
   function handleCategoryChange(nextCat) {
     setCategory(nextCat);
     const defaultRisk = CATEGORY_DEFAULT_RISK[nextCat] || RISK_LEVELS.NON_HARM;
     setHasCookingBakingOrElectrical(defaultRisk === RISK_LEVELS.HARMFUL);
     setHasPhysicalOrPossiblyHarmful(defaultRisk === RISK_LEVELS.POSSIBLY_HARMFUL);
+  }
+
+  function handleWorkModeChange(nextMode) {
+    setWorkMode(nextMode);
+    if (!requiresLocationForWorkMode(nextMode)) {
+      setState('');
+      setCity('');
+      setCustomCity('');
+      setWorkLocation('');
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next.state;
+        delete next.city;
+        delete next.workLocation;
+        return next;
+      });
+    }
+  }
+
+  function handleStateChange(nextState) {
+    setState(nextState);
+    setCity('');
+    setCustomCity('');
+    setErrors((prev) => {
+      const next = { ...prev };
+      delete next.state;
+      delete next.city;
+      return next;
+    });
   }
 
   const derivedRisk = deriveTaskRisk({
@@ -61,11 +110,17 @@ export function PostTask() {
       description,
       category,
       date,
-      mode,
-      city: mode === 'offline' ? city : '',
+      workMode,
+      mode: workMode === 'online' ? 'online' : 'offline',
+      state: needsLocation ? state : '',
+      city: needsLocation ? resolvedCity : '',
+      workLocation: needsLocation ? workLocation : '',
       pay,
       payType,
       riskLevel: derivedRisk,
+      urgent,
+      dueToday: urgent || isDateDueToday(date),
+      noExperienceNeeded,
       hasCookingBakingOrElectrical,
       hasPhysicalOrPossiblyHarmful,
       attachmentFiles,
@@ -136,6 +191,18 @@ export function PostTask() {
               ))}
             </Input>
 
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={noExperienceNeeded}
+                onChange={(e) => setNoExperienceNeeded(e.target.checked)}
+              />
+              <span>
+                <strong>No experience needed</strong> (optional) —
+                Beginner-friendly gig with no prior experience required.
+              </span>
+            </label>
+
             <AttachmentField
               id="task-attachments"
               label="Attach reference photos or files (optional)"
@@ -156,39 +223,110 @@ export function PostTask() {
               onChange={(e) => setDate(e.target.value)}
             />
 
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                checked={urgent}
+                onChange={(e) => setUrgent(e.target.checked)}
+              />
+              <span>
+                <strong>Urgent / needed today</strong> (optional) — Show under
+                Urgent / Today quick filters.
+              </span>
+            </label>
+
             <div className="niva-field">
               <span className="niva-label">Work mode</span>
-              <div className="segmented">
+              <div className="segmented" role="group" aria-label="Work mode">
                 {TASK_MODES.map((m) => (
                   <button
                     key={m.value}
                     type="button"
+                    aria-pressed={workMode === m.value}
                     className={`segmented__btn ${
-                      mode === m.value ? 'segmented__btn--active' : ''
+                      workMode === m.value ? 'segmented__btn--active' : ''
                     }`}
-                    onClick={() => setMode(m.value)}
+                    onClick={() => handleWorkModeChange(m.value)}
                   >
                     {m.label}
                   </button>
                 ))}
               </div>
+              <span className="text-muted">
+                {workMode === 'either'
+                  ? 'Either: Can be done over a call or in person (add your location for helpers who prefer in-person).'
+                  : workMode === 'offline'
+                  ? 'Offline: Helpers meet in person at the location area you specify.'
+                  : 'Online: Done remotely from home—no physical location needed.'}
+              </span>
             </div>
 
-            {mode === 'offline' && (
-              <Input
-                id="task-city"
-                as="select"
-                label="City"
-                value={city}
-                error={errors.city}
-                onChange={(e) => setCity(e.target.value)}
-              >
-                {CITIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </Input>
+            {needsLocation && (
+              <div className="stack-md">
+                <Input
+                  id="task-state"
+                  as="select"
+                  label="State"
+                  required
+                  value={state}
+                  error={errors.state}
+                  onChange={(e) => handleStateChange(e.target.value)}
+                >
+                  <option value="">Select state</option>
+                  {STATES.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </Input>
+
+                {state !== 'Other' && (
+                  <Input
+                    id="task-city"
+                    as="select"
+                    label="City"
+                    required
+                    disabled={!state}
+                    value={city}
+                    error={!isCustomCityMode ? errors.city : ''}
+                    onChange={(e) => setCity(e.target.value)}
+                  >
+                    <option value="">
+                      {state ? 'Select city' : 'Choose a state first'}
+                    </option>
+                    {availableCities.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                    {state && <option value="Other">Other city</option>}
+                  </Input>
+                )}
+
+                {isCustomCityMode && (
+                  <Input
+                    id="task-custom-city"
+                    label={state === 'Other' ? 'City' : 'Enter city name'}
+                    required
+                    placeholder="e.g. Udaipur"
+                    value={customCity}
+                    error={errors.city}
+                    onChange={(e) => setCustomCity(e.target.value)}
+                  />
+                )}
+
+                <Input
+                  id="task-work-location"
+                  label="Work location (area / landmark)"
+                  required
+                  placeholder="e.g. Talwandi, near City Mall"
+                  hint="Share neighborhood or landmark details only—keep exact street addresses private until you accept a helper."
+                  maxLength={120}
+                  value={workLocation}
+                  error={errors.workLocation}
+                  onChange={(e) => setWorkLocation(e.target.value)}
+                />
+              </div>
             )}
           </Card>
 

@@ -13,6 +13,7 @@ import { auth, db, isFirebaseConfigured, shouldUseFirestore } from '../firebase'
 import {
   AGE_TIERS,
   PAYMENT_STATUSES,
+  PRICE_BANDS,
   RISK_LEVELS,
   TASK_STATUSES,
 } from '../utils/constants';
@@ -20,8 +21,16 @@ import { toJsDate } from '../utils/format';
 import {
   canAgeTierAccessTask,
   deriveTaskRisk,
+  getTaskProximityScore,
   getTaskRiskLevel,
+  getTaskWorkMode,
   getUserAgeTier,
+  inferStateFromCity,
+  isDateDueToday,
+  isTaskNoExperienceNeeded,
+  isTaskUrgentOrToday,
+  requiresLocationForWorkMode,
+  taskMatchesWorkMode,
   validateTaskForm,
 } from '../utils/validators';
 import { prepareAttachments } from './attachmentService';
@@ -39,10 +48,25 @@ function sortByNewest(items) {
 
 function hydrateTask(task, poster) {
   const riskLevel = getTaskRiskLevel(task);
-  if (!poster) return { ...task, riskLevel };
-  return {
+  const workMode = getTaskWorkMode(task);
+  const city = (task.city || '').trim();
+  const state = (task.state || '').trim() || inferStateFromCity(city);
+  const workLocation = (task.workLocation || '').trim();
+  const legacyMode = workMode === 'online' ? 'online' : 'offline';
+
+  const normalizedBase = {
     ...task,
+    workMode,
+    mode: legacyMode,
+    state,
+    city,
+    workLocation,
     riskLevel,
+  };
+
+  if (!poster) return normalizedBase;
+  return {
+    ...normalizedBase,
     attachments: Array.isArray(task.attachments) ? task.attachments : [],
     posterName: poster.name || task.posterName,
     posterPhotoURL: poster.photoURL ?? task.posterPhotoURL ?? '',
@@ -80,11 +104,43 @@ export async function createTask(posterProfile, taskInput) {
           ),
         });
 
+  const combinedCopy = `${taskInput.title || ''} ${taskInput.description || ''}`;
+  const urgentTextDetected = /\b(urgent|asap|today|immediately)\b/i.test(
+    combinedCopy
+  );
+  const urgent = Boolean(taskInput.urgent) || urgentTextDetected;
+  const dueToday =
+    Boolean(taskInput.dueToday) || isDateDueToday(taskInput.date);
+
+  const noExpTextDetected =
+    /\b(no\s+prior\s+experience|no\s+experience(\s+(?:needed|required))?|beginner[- ]friendly)\b/i.test(
+      combinedCopy
+    );
+  const hasExplicitNoExp =
+    typeof taskInput.noExperienceNeeded === 'boolean' ||
+    typeof taskInput.noExperienceRequired === 'boolean';
+  const noExperienceNeeded = hasExplicitNoExp
+    ? Boolean(
+        taskInput.noExperienceNeeded ?? taskInput.noExperienceRequired
+      ) || noExpTextDetected
+    : noExpTextDetected;
+
   const attachments = await prepareAttachments(
     posterProfile.uid,
     'tasks',
     taskInput.attachmentFiles || taskInput.attachments || []
   );
+
+  const workMode = getTaskWorkMode({
+    workMode: taskInput.workMode,
+    mode: taskInput.mode,
+  });
+  const needsLocation = requiresLocationForWorkMode(workMode);
+  const cleanState = needsLocation ? String(taskInput.state || '').trim() : '';
+  const cleanCity = needsLocation ? String(taskInput.city || '').trim() : '';
+  const cleanLocation = needsLocation
+    ? String(taskInput.workLocation || '').trim()
+    : '';
 
   const payload = {
     posterId: posterProfile.uid,
@@ -94,12 +150,19 @@ export async function createTask(posterProfile, taskInput) {
     description: taskInput.description.trim(),
     category: taskInput.category,
     date: taskInput.date,
-    mode: taskInput.mode,
-    city: taskInput.mode === 'offline' ? taskInput.city : '',
+    workMode,
+    // Keep legacy `mode` in ['online', 'offline'] so existing firestore.rules remain valid
+    mode: workMode === 'online' ? 'online' : 'offline',
+    state: cleanState,
+    city: cleanCity,
+    workLocation: cleanLocation,
     pay: Number(taskInput.pay),
     payType: taskInput.payType || 'fixed',
     riskLevel,
     minorFriendly: riskLevel !== RISK_LEVELS.HARMFUL,
+    urgent,
+    dueToday,
+    noExperienceNeeded,
     attachments,
     status: TASK_STATUSES.OPEN,
     acceptedWorkerId: null,
@@ -169,7 +232,24 @@ export async function getOpenTasks(currentProfile, filters = {}) {
       return true;
     });
 
-  const { search, category, mode, city, minPay, minorFriendlyOnly } = filters;
+  const {
+    search,
+    category,
+    workMode: rawWorkMode = filters.mode || 'all',
+    onlineOnly = false,
+    savedOnly = false,
+    savedGigIds = [],
+    urgentToday = false,
+    priceBand = PRICE_BANDS.ALL,
+    noExperienceOnly = false,
+    state = 'All',
+    city = 'All',
+    minPay,
+    minorFriendlyOnly,
+    sortBy = 'newest',
+  } = filters;
+
+  const workMode = onlineOnly ? 'online' : rawWorkMode;
 
   if (search && search.trim()) {
     const q = search.trim().toLowerCase();
@@ -179,6 +259,8 @@ export async function getOpenTasks(currentProfile, filters = {}) {
         t.description?.toLowerCase().includes(q) ||
         t.category?.toLowerCase().includes(q) ||
         t.city?.toLowerCase().includes(q) ||
+        t.state?.toLowerCase().includes(q) ||
+        t.workLocation?.toLowerCase().includes(q) ||
         t.posterName?.toLowerCase().includes(q)
     );
   }
@@ -187,12 +269,47 @@ export async function getOpenTasks(currentProfile, filters = {}) {
     tasks = tasks.filter((t) => t.category === category);
   }
 
-  if (mode && mode !== 'all') {
-    tasks = tasks.filter((t) => t.mode === mode);
+  if (savedOnly) {
+    const savedSet = new Set(Array.isArray(savedGigIds) ? savedGigIds : []);
+    tasks = tasks.filter((t) => savedSet.has(t.id));
   }
 
-  if (city && city !== 'All' && mode !== 'online') {
-    tasks = tasks.filter((t) => t.mode === 'offline' && t.city === city);
+  if (urgentToday) {
+    tasks = tasks.filter((t) => isTaskUrgentOrToday(t));
+  }
+
+  if (priceBand === PRICE_BANDS.UNDER_500) {
+    tasks = tasks.filter(
+      (t) => Number.isFinite(Number(t.pay)) && Number(t.pay) < 500
+    );
+  } else if (priceBand === PRICE_BANDS.PLUS_500) {
+    tasks = tasks.filter(
+      (t) => Number.isFinite(Number(t.pay)) && Number(t.pay) >= 500
+    );
+  }
+
+  if (noExperienceOnly) {
+    tasks = tasks.filter((t) => isTaskNoExperienceNeeded(t));
+  }
+
+  if (workMode && workMode !== 'all') {
+    tasks = tasks.filter((t) => taskMatchesWorkMode(t, workMode));
+  }
+
+  if (workMode !== 'online' && state && state !== 'All') {
+    tasks = tasks.filter(
+      (t) =>
+        requiresLocationForWorkMode(getTaskWorkMode(t)) &&
+        (t.state || '').toLowerCase() === state.toLowerCase()
+    );
+  }
+
+  if (workMode !== 'online' && city && city !== 'All') {
+    tasks = tasks.filter(
+      (t) =>
+        requiresLocationForWorkMode(getTaskWorkMode(t)) &&
+        (t.city || '').toLowerCase() === city.toLowerCase()
+    );
   }
 
   if (minPay && Number(minPay) > 0) {
@@ -201,6 +318,24 @@ export async function getOpenTasks(currentProfile, filters = {}) {
 
   if (minorFriendlyOnly) {
     tasks = tasks.filter((t) => getTaskRiskLevel(t) !== RISK_LEVELS.HARMFUL);
+  }
+
+  if (sortBy === 'highest_pay') {
+    return [...tasks].sort((a, b) => {
+      const diff = Number(b.pay || 0) - Number(a.pay || 0);
+      if (diff !== 0) return diff;
+      return (toJsDate(b.createdAt)?.getTime() || 0) - (toJsDate(a.createdAt)?.getTime() || 0);
+    });
+  }
+
+  if (sortBy === 'closest') {
+    return [...tasks].sort((a, b) => {
+      const scoreDiff =
+        getTaskProximityScore(b, filters, currentProfile) -
+        getTaskProximityScore(a, filters, currentProfile);
+      if (scoreDiff !== 0) return scoreDiff;
+      return (toJsDate(b.createdAt)?.getTime() || 0) - (toJsDate(a.createdAt)?.getTime() || 0);
+    });
   }
 
   return sortByNewest(tasks);
@@ -240,6 +375,53 @@ export async function getTaskById(taskId, currentProfile) {
   }
 
   return hydrateTask(task, poster);
+}
+
+export async function getTasksByIds(taskIds = [], currentProfile = null) {
+  const uniqueIds = [...new Set((Array.isArray(taskIds) ? taskIds : []).filter(Boolean))];
+  if (!uniqueIds.length) return [];
+
+  let rawTasks = [];
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    rawTasks = uniqueIds.map((id) => store.tasks?.[id]).filter(Boolean);
+  } else {
+    const snapshots = await Promise.all(
+      uniqueIds.map(async (id) => {
+        try {
+          return await getDoc(doc(db, 'tasks', id));
+        } catch {
+          return null;
+        }
+      })
+    );
+    rawTasks = snapshots
+      .filter((snap) => snap && snap.exists())
+      .map((snap) => ({ id: snap.id, ...snap.data() }));
+  }
+
+  if (!rawTasks.length) return [];
+
+  const postersMap = await getUsersMap(rawTasks.map((task) => task.posterId));
+  const ageTier = getUserAgeTier(currentProfile);
+
+  return rawTasks
+    .map((task) => {
+      const poster = postersMap[task.posterId] || null;
+      if (isBlockedBetween(currentProfile, poster)) {
+        return null;
+      }
+      if (ageTier && !canAgeTierAccessTask(ageTier, task)) {
+        return {
+          ...hydrateTask(task, poster),
+          restrictedMinor: true,
+          riskLevel: getTaskRiskLevel(task),
+          ageTier,
+        };
+      }
+      return hydrateTask(task, poster);
+    })
+    .filter(Boolean);
 }
 
 export async function getPosterTasks(posterId) {
@@ -284,6 +466,9 @@ export async function getPosterTasks(posterId) {
 
   return sortByNewest(tasks).map((t) => ({
     ...t,
+    workMode: getTaskWorkMode(t),
+    state: (t.state || '').trim() || inferStateFromCity(t.city),
+    workLocation: (t.workLocation || '').trim(),
     riskLevel: getTaskRiskLevel(t),
     applicantCount: appCounts[t.id] || 0,
   }));

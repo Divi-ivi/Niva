@@ -62,16 +62,35 @@ export const STARTER_SKILLS = [
   'Pet Care',
 ];
 
+export const INDIA_STATES_CITIES = {
+  Rajasthan: ['Jaipur', 'Kota', 'Jodhpur', 'Udaipur', 'Ajmer', 'Bikaner'],
+  Karnataka: ['Bengaluru', 'Mysuru', 'Mangaluru', 'Hubballi'],
+  Maharashtra: ['Mumbai', 'Pune', 'Nagpur', 'Nashik'],
+  Delhi: ['New Delhi', 'Delhi', 'Noida', 'Gurugram'],
+  Telangana: ['Hyderabad', 'Warangal'],
+  'Tamil Nadu': ['Chennai', 'Coimbatore', 'Madurai'],
+  Gujarat: ['Ahmedabad', 'Surat', 'Vadodara'],
+  'West Bengal': ['Kolkata', 'Siliguri'],
+  'Uttar Pradesh': ['Lucknow', 'Noida', 'Varanasi', 'Kanpur'],
+  'Madhya Pradesh': ['Indore', 'Bhopal'],
+  Kerala: ['Kochi', 'Thiruvananthapuram'],
+  Other: [],
+};
+
+export const STATES = Object.keys(INDIA_STATES_CITIES);
+
+export const CITY_TO_STATE = Object.entries(INDIA_STATES_CITIES).reduce(
+  (acc, [stateName, cities]) => {
+    cities.forEach((cityName) => {
+      if (!acc[cityName]) acc[cityName] = stateName;
+    });
+    return acc;
+  },
+  {}
+);
+
 export const CITIES = [
-  'Bengaluru',
-  'Mumbai',
-  'Delhi',
-  'Pune',
-  'Hyderabad',
-  'Chennai',
-  'Jaipur',
-  'Kolkata',
-  'Ahmedabad',
+  ...new Set(Object.values(INDIA_STATES_CITIES).flat()),
   'Other',
 ];
 
@@ -84,7 +103,30 @@ export const WORK_MODES = [
 export const TASK_MODES = [
   { value: 'online', label: 'Online' },
   { value: 'offline', label: 'Offline' },
+  {
+    value: 'either',
+    label: 'Either',
+    hint: 'Can be done over a call or in person',
+  },
 ];
+
+export const BROWSE_WORK_MODE_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'online', label: 'Online' },
+  { value: 'offline', label: 'Offline' },
+];
+
+export const SORT_OPTIONS = [
+  { value: 'newest', label: 'Newest' },
+  { value: 'highest_pay', label: 'Highest pay' },
+  { value: 'closest', label: 'Closest' },
+];
+
+export const PRICE_BANDS = {
+  ALL: 'all',
+  UNDER_500: 'under_500',
+  PLUS_500: '500_plus',
+};
 
 export const PAY_TYPES = [
   { value: 'fixed', label: 'Fixed' },
