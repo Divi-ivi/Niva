@@ -2,6 +2,7 @@ import { ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
+import { RestrictedAppealBanner } from '../components/safety/RestrictedAppealBanner';
 import { FilterBar } from '../components/task/FilterBar';
 import { FilterDrawer } from '../components/task/FilterDrawer';
 import { TaskCard } from '../components/task/TaskCard';
@@ -9,22 +10,24 @@ import { Button } from '../components/ui/Button';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import { useTasks } from '../hooks/useTasks';
-import { AGE_TIERS, PRICE_BANDS } from '../utils/constants';
+import { AGE_TIERS } from '../utils/constants';
 import { getUserAgeTier } from '../utils/validators';
 
-const BROWSE_FILTERS_KEY = 'niva_browse_filters_v1';
+const BROWSE_FILTERS_KEY = 'niva_browse_filters_v2';
 
 const DEFAULT_FILTERS = {
   search: '',
-  category: 'All',
+  selectedCategories: [],
+  selectedDates: [],
+  weekendOnly: false,
   workMode: 'all',
   onlineOnly: false,
-  urgentToday: false,
-  priceBand: PRICE_BANDS.ALL,
-  noExperienceOnly: false,
   state: 'All',
   city: 'All',
-  minPay: '',
+  minPay: null,
+  urgency: '',
+  experienceFilter: '',
+  pickupDeliveryOnly: false,
   minorFriendlyOnly: false,
   sortBy: 'newest',
 };
@@ -32,7 +35,23 @@ const DEFAULT_FILTERS = {
 function loadInitialFilters() {
   try {
     const raw = sessionStorage.getItem(BROWSE_FILTERS_KEY);
-    return raw ? { ...DEFAULT_FILTERS, ...JSON.parse(raw) } : DEFAULT_FILTERS;
+    if (!raw) return DEFAULT_FILTERS;
+    const parsed = JSON.parse(raw);
+    return {
+      ...DEFAULT_FILTERS,
+      ...parsed,
+      selectedCategories: Array.isArray(parsed.selectedCategories)
+        ? parsed.selectedCategories
+        : [],
+      selectedDates: Array.isArray(parsed.selectedDates)
+        ? parsed.selectedDates
+        : [],
+      weekendOnly: Boolean(parsed.weekendOnly),
+      minPay: parsed.minPay ? Number(parsed.minPay) : null,
+      urgency: parsed.urgency || '',
+      experienceFilter: parsed.experienceFilter || '',
+      pickupDeliveryOnly: Boolean(parsed.pickupDeliveryOnly),
+    };
   } catch {
     return DEFAULT_FILTERS;
   }
@@ -58,20 +77,22 @@ export function Browse() {
   });
 
   const ageTier = getUserAgeTier(profile);
-  const isMinor = ageTier === AGE_TIERS.YOUNG_MINOR || ageTier === AGE_TIERS.OLDER_MINOR;
+  const isMinor =
+    ageTier === AGE_TIERS.YOUNG_MINOR || ageTier === AGE_TIERS.OLDER_MINOR;
 
-  const activeDrawerCount = [
-    filters.category !== 'All',
-    filters.workMode !== 'all',
-    filters.state !== 'All',
-    filters.city !== 'All',
-    filters.sortBy !== 'newest',
-    Boolean(filters.urgentToday),
-    filters.priceBand !== PRICE_BANDS.ALL,
-    Boolean(filters.noExperienceOnly),
-    Boolean(filters.minPay),
-    Boolean(filters.minorFriendlyOnly && !isMinor),
-  ].filter(Boolean).length;
+  const activeDrawerCount =
+    (filters.selectedCategories?.length || 0) +
+    (filters.selectedDates?.length || 0) +
+    (filters.weekendOnly ? 1 : 0) +
+    (filters.minPay ? 1 : 0) +
+    (filters.urgency ? 1 : 0) +
+    (filters.experienceFilter ? 1 : 0) +
+    (filters.pickupDeliveryOnly ? 1 : 0) +
+    (filters.workMode !== 'all' ? 1 : 0) +
+    (filters.state !== 'All' ? 1 : 0) +
+    (filters.city !== 'All' ? 1 : 0) +
+    (filters.sortBy !== 'newest' ? 1 : 0) +
+    (filters.minorFriendlyOnly && !isMinor ? 1 : 0);
 
   function resetFilters() {
     setFilters(DEFAULT_FILTERS);
@@ -102,13 +123,6 @@ export function Browse() {
     });
   }
 
-  function handleTogglePriceBand(band) {
-    setFilters((prev) => ({
-      ...prev,
-      priceBand: prev.priceBand === band ? PRICE_BANDS.ALL : band,
-    }));
-  }
-
   const isOfflineOrLocationFiltered =
     !filters.onlineOnly &&
     (filters.workMode === 'offline' ||
@@ -124,6 +138,8 @@ export function Browse() {
             Short-term online and neighborhood tasks that fit your day.
           </p>
         </div>
+
+        <RestrictedAppealBanner />
 
         {ageTier === AGE_TIERS.YOUNG_MINOR && (
           <div className="safety-callout row-wrap" role="status">
@@ -152,21 +168,6 @@ export function Browse() {
           onSearchChange={(search) => setFilters((prev) => ({ ...prev, search }))}
           onlineOnly={filters.onlineOnly}
           onToggleOnlineOnly={handleToggleOnlineOnly}
-          urgentToday={filters.urgentToday}
-          onToggleUrgentToday={() =>
-            setFilters((prev) => ({ ...prev, urgentToday: !prev.urgentToday }))
-          }
-          priceBand={filters.priceBand}
-          onTogglePriceBand={handleTogglePriceBand}
-          noExperienceOnly={filters.noExperienceOnly}
-          onToggleNoExperienceOnly={() =>
-            setFilters((prev) => ({
-              ...prev,
-              noExperienceOnly: !prev.noExperienceOnly,
-            }))
-          }
-          resultCount={tasks.length}
-          loading={loading}
           onOpenDrawer={() => setDrawerOpen(true)}
           activeDrawerCount={activeDrawerCount}
         />
@@ -175,60 +176,68 @@ export function Browse() {
 
         {loading ? (
           <p className="text-muted">Finding available gigs…</p>
-        ) : tasks.length === 0 ? (
-          <EmptyState
-            title={
-              isOfflineOrLocationFiltered
-                ? 'No matching offline gigs right now'
-                : 'No gigs match your filters'
-            }
-            message={
-              isOfflineOrLocationFiltered
-                ? 'No matching offline gigs right now — switch to online gigs or post one yourself.'
-                : 'Try adjusting your search or reset your active filters.'
-            }
-            action={
-              <div className="row-wrap" style={{ justifyContent: 'center' }}>
-                {isOfflineOrLocationFiltered ? (
-                  <>
-                    <Button variant="primary" onClick={switchToOnlineGigs}>
-                      Switch to Online gigs
-                    </Button>
-                    <Link to="/tasks/new" className="niva-btn niva-btn--outline">
-                      Post a gig
-                    </Link>
-                    <button
-                      type="button"
-                      className="niva-btn niva-btn--ghost"
-                      onClick={resetFilters}
-                    >
-                      Clear filters
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <Button variant="primary" onClick={resetFilters}>
-                      Reset filters
-                    </Button>
-                    <Link to="/tasks/new" className="niva-btn niva-btn--outline">
-                      Post a gig
-                    </Link>
-                  </>
-                )}
-              </div>
-            }
-          />
         ) : (
-          <div className="grid-cards">
-            {tasks.map((task) => (
-              <TaskCard
-                key={task.id}
-                task={task}
-                isSaved={savedGigIds.includes(task.id)}
-                onToggleSave={toggleSaveGig}
+          <>
+            <p className="text-small text-muted" style={{ marginTop: '-8px' }}>
+              {tasks.length} {tasks.length === 1 ? 'gig' : 'gigs'} available
+            </p>
+
+            {tasks.length === 0 ? (
+              <EmptyState
+                title={
+                  isOfflineOrLocationFiltered
+                    ? 'No matching offline gigs right now'
+                    : 'No gigs match your filters'
+                }
+                message={
+                  isOfflineOrLocationFiltered
+                    ? 'No matching offline gigs right now — switch to online gigs or post one yourself.'
+                    : 'Try adjusting your search or reset your active filters.'
+                }
+                action={
+                  <div className="row-wrap" style={{ justifyContent: 'center' }}>
+                    {isOfflineOrLocationFiltered ? (
+                      <>
+                        <Button variant="primary" onClick={switchToOnlineGigs}>
+                          Switch to Online gigs
+                        </Button>
+                        <Link to="/tasks/new" className="niva-btn niva-btn--outline">
+                          Post a gig
+                        </Link>
+                        <button
+                          type="button"
+                          className="niva-btn niva-btn--ghost"
+                          onClick={resetFilters}
+                        >
+                          Clear filters
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <Button variant="primary" onClick={resetFilters}>
+                          Reset filters
+                        </Button>
+                        <Link to="/tasks/new" className="niva-btn niva-btn--outline">
+                          Post a gig
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                }
               />
-            ))}
-          </div>
+            ) : (
+              <div className="grid-cards">
+                {tasks.map((task) => (
+                  <TaskCard
+                    key={task.id}
+                    task={task}
+                    isSaved={savedGigIds.includes(task.id)}
+                    onToggleSave={toggleSaveGig}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
 

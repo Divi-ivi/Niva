@@ -34,6 +34,8 @@ export const SEED_USERS = [
     phoneVerified: true,
     ratingAvg: 4.9,
     ratingCount: 7,
+    paidGigsCount: 7,
+    completedGigsCount: 7,
     blockedUids: [],
     createdAt: '2026-11-01T10:00:00.000Z',
   },
@@ -55,6 +57,8 @@ export const SEED_USERS = [
     phoneVerified: true,
     ratingAvg: 4.7,
     ratingCount: 4,
+    paidGigsCount: 4,
+    completedGigsCount: 4,
     blockedUids: [],
     createdAt: '2026-11-02T09:30:00.000Z',
   },
@@ -76,6 +80,8 @@ export const SEED_USERS = [
     phoneVerified: false,
     ratingAvg: 4.2,
     ratingCount: 2,
+    paidGigsCount: 1,
+    completedGigsCount: 2,
     blockedUids: [],
     createdAt: '2026-11-02T14:00:00.000Z',
   },
@@ -97,6 +103,8 @@ export const SEED_USERS = [
     phoneVerified: true,
     ratingAvg: 4.8,
     ratingCount: 5,
+    paidGigsCount: 0,
+    completedGigsCount: 5,
     blockedUids: [],
     createdAt: '2026-11-03T11:15:00.000Z',
   },
@@ -123,6 +131,8 @@ export const SEED_USERS = [
     phoneVerified: true,
     ratingAvg: 5.0,
     ratingCount: 2,
+    paidGigsCount: 0,
+    completedGigsCount: 2,
     blockedUids: [],
     createdAt: '2026-11-04T08:00:00.000Z',
   },
@@ -149,6 +159,8 @@ export const SEED_USERS = [
     phoneVerified: false,
     ratingAvg: 0,
     ratingCount: 0,
+    paidGigsCount: 0,
+    completedGigsCount: 0,
     blockedUids: [],
     createdAt: '2026-11-05T09:00:00.000Z',
   },
@@ -192,6 +204,19 @@ function makeTask(overrides) {
       ? ''
       : overrides.workLocation || DEFAULT_LANDMARK_BY_CITY[city] || '';
 
+  const rawStatus = overrides.status || 'open';
+  const rawDate = overrides.date;
+  let resolvedDate = rawDate;
+  if (
+    rawStatus === 'open' &&
+    !overrides.allowPastSeedDate &&
+    typeof rawDate === 'string' &&
+    /^2026-12-(0\d|1\d|2[0-5])$/.test(rawDate)
+  ) {
+    const dayNum = Number(rawDate.slice(8, 10)) || 1;
+    resolvedDate = offsetDaysIso((dayNum % 10) + 1);
+  }
+
   return {
     posterId: 'user_poster_meera',
     posterName: 'Meera Nair',
@@ -210,6 +235,7 @@ function makeTask(overrides) {
     paymentStatus: 'unpaid',
     attachments: [],
     ...overrides,
+    date: resolvedDate,
     mode: workMode === 'online' ? 'online' : 'offline',
     workMode,
     state,
@@ -975,6 +1001,8 @@ export const SEED_TASKS = [
     minorFriendly: true,
     status: 'completed',
     acceptedWorkerId: 'user_worker_ananya',
+    acceptedAt: '2026-11-20T12:00:00.000Z',
+    completedAt: '2026-11-21T16:00:00.000Z',
     paymentStatus: 'unpaid',
     createdAt: '2026-11-20T09:00:00.000Z',
   }),
@@ -993,6 +1021,9 @@ export const SEED_APPLICATIONS = [
     message: 'Happy to carefully proofread the newsletter and share tracked notes by evening.',
     attachments: [],
     status: 'accepted',
+    appliedAt: '2026-11-20T10:30:00.000Z',
+    acceptedAt: '2026-11-20T12:00:00.000Z',
+    completedAt: '2026-11-21T16:00:00.000Z',
     createdAt: '2026-11-20T10:30:00.000Z',
   },
   {
@@ -1007,6 +1038,7 @@ export const SEED_APPLICATIONS = [
     message: 'I love designing bakery menus in Canva and can send first drafts within 24 hours.',
     attachments: [SAMPLE_PORTFOLIO_ATTACHMENT],
     status: 'pending',
+    appliedAt: '2026-11-26T14:10:00.000Z',
     createdAt: '2026-11-26T14:10:00.000Z',
   },
   {
@@ -1021,6 +1053,7 @@ export const SEED_APPLICATIONS = [
     message: 'I make school club posters in Canva every week and would love to design these menu cards!',
     attachments: [],
     status: 'pending',
+    appliedAt: '2026-11-26T16:45:00.000Z',
     createdAt: '2026-11-26T16:45:00.000Z',
   },
   {
@@ -1035,6 +1068,7 @@ export const SEED_APPLICATIONS = [
     message: 'I enjoy hand-drawn menu illustrations and Canva layouts with my parent’s guidance.',
     attachments: [],
     status: 'pending',
+    appliedAt: '2026-11-26T18:00:00.000Z',
     createdAt: '2026-11-26T18:00:00.000Z',
   },
 ];
@@ -1042,10 +1076,15 @@ export const SEED_APPLICATIONS = [
 export const SEED_REVIEWS = [
   {
     id: 'task_poster_proofread_user_poster_rohan',
+    gigId: 'task_poster_proofread',
     taskId: 'task_poster_proofread',
+    fromUserId: 'user_poster_rohan',
     reviewerId: 'user_poster_rohan',
+    toUserId: 'user_worker_ananya',
     revieweeId: 'user_worker_ananya',
+    role: 'poster',
     rating: 5,
+    tags: ['On time', 'Clear instructions'],
     comment: 'Super thorough proofreading and caught two date typos before printing. Would hire again!',
     createdAt: '2026-11-22T15:00:00.000Z',
   },

@@ -13,7 +13,63 @@ import { db, shouldUseFirestore } from '../firebase';
 import { TASK_STATUSES } from '../utils/constants';
 import { toJsDate } from '../utils/format';
 import { loadDemoDb, saveDemoDb } from './demoStore';
+import { createNotification, NOTIFICATION_TYPES } from './notificationService';
 import { getUsersMap } from './userService';
+
+export function normalizeQuickTags(input) {
+  const list = Array.isArray(input)
+    ? input
+    : typeof input === 'string'
+    ? input.split(',')
+    : [];
+  const seen = new Set();
+  const result = [];
+
+  for (const raw of list) {
+    const clean = String(raw || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(clean);
+    if (result.length >= 6) break;
+  }
+
+  return result;
+}
+
+export function computeTopTagsFromReviews(reviews = [], limit = 5) {
+  const counts = {};
+  const labels = {};
+  for (const rev of reviews) {
+    const tags = Array.isArray(rev?.tags) ? rev.tags : [];
+    for (const tag of tags) {
+      const clean = String(tag || '').trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      counts[key] = (counts[key] || 0) + 1;
+      if (!labels[key]) labels[key] = clean;
+    }
+  }
+  return Object.entries(counts)
+    .sort((a, b) => b[1] - a[1] || labels[a[0]].localeCompare(labels[b[0]]))
+    .slice(0, limit)
+    .map(([key]) => labels[key]);
+}
+
+function mergeTagCounts(existingTagCounts = {}, addedTags = []) {
+  const next = { ...(existingTagCounts || {}) };
+  for (const tag of addedTags) {
+    const clean = String(tag || '').trim();
+    if (!clean) continue;
+    next[clean] = (Number(next[clean]) || 0) + 1;
+  }
+  const topTags = Object.entries(next)
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5)
+    .map(([label]) => label);
+  return { tagCounts: next, topTags };
+}
 
 export async function getReviewByTaskAndReviewer(taskId, reviewerId) {
   if (!taskId || !reviewerId) return null;
@@ -28,7 +84,13 @@ export async function getReviewByTaskAndReviewer(taskId, reviewerId) {
   return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 }
 
-export async function submitReview({ taskId, reviewerProfile, rating, comment }) {
+export async function submitReview({
+  taskId,
+  reviewerProfile,
+  rating,
+  tags = [],
+  comment = '',
+}) {
   if (!taskId || !reviewerProfile?.uid) {
     throw new Error('Missing gig or reviewer info.');
   }
@@ -64,6 +126,8 @@ export async function submitReview({ taskId, reviewerProfile, rating, comment })
 
   const reviewId = `${taskId}_${reviewerProfile.uid}`;
   const cleanComment = (comment || '').trim().slice(0, 500);
+  const cleanTags = normalizeQuickTags(tags);
+  const reviewerRole = isPoster ? 'poster' : 'worker';
 
   if (!shouldUseFirestore()) {
     const store = loadDemoDb();
@@ -72,10 +136,15 @@ export async function submitReview({ taskId, reviewerProfile, rating, comment })
     }
     const reviewDoc = {
       id: reviewId,
+      gigId: taskId,
       taskId,
+      fromUserId: reviewerProfile.uid,
       reviewerId: reviewerProfile.uid,
+      toUserId: revieweeId,
       revieweeId,
+      role: reviewerRole,
       rating: numRating,
+      tags: cleanTags,
       comment: cleanComment,
       createdAt: new Date().toISOString(),
     };
@@ -87,14 +156,32 @@ export async function submitReview({ taskId, reviewerProfile, rating, comment })
       const oldAvg = Number(reviewee.ratingAvg || 0);
       const newCount = oldCount + 1;
       const newAvg = Number(((oldAvg * oldCount + numRating) / newCount).toFixed(2));
+      const { tagCounts, topTags } = mergeTagCounts(
+        reviewee.tagCounts,
+        cleanTags
+      );
       store.users[revieweeId] = {
         ...reviewee,
         ratingCount: newCount,
         ratingAvg: newAvg,
+        tagCounts,
+        topTags,
       };
     }
 
     saveDemoDb(store);
+    try {
+      await createNotification({
+        userId: revieweeId,
+        fromUserId: reviewerProfile.uid,
+        type: NOTIFICATION_TYPES.NEW_REVIEW,
+        title: 'New review received',
+        message: `You received a ${numRating}-star review on ${task.title}`,
+        gigId: taskId,
+      });
+    } catch {
+      // ignore non-fatal notification failure
+    }
     return reviewDoc;
   }
 
@@ -105,15 +192,20 @@ export async function submitReview({ taskId, reviewerProfile, rating, comment })
   }
 
   await setDoc(reviewRef, {
+    gigId: taskId,
     taskId,
+    fromUserId: reviewerProfile.uid,
     reviewerId: reviewerProfile.uid,
+    toUserId: revieweeId,
     revieweeId,
+    role: reviewerRole,
     rating: numRating,
+    tags: cleanTags,
     comment: cleanComment,
     createdAt: serverTimestamp(),
   });
 
-  // Update reviewee ratingAvg and ratingCount
+  // Update reviewee ratingAvg, ratingCount, and quick tag summary
   const revieweeRef = doc(db, 'users', revieweeId);
   const revieweeSnap = await getDoc(revieweeRef);
   if (revieweeSnap.exists()) {
@@ -122,18 +214,39 @@ export async function submitReview({ taskId, reviewerProfile, rating, comment })
     const oldAvg = Number(data.ratingAvg || 0);
     const newCount = oldCount + 1;
     const newAvg = Number(((oldAvg * oldCount + numRating) / newCount).toFixed(2));
+    const { tagCounts, topTags } = mergeTagCounts(data.tagCounts, cleanTags);
     await updateDoc(revieweeRef, {
       ratingCount: newCount,
       ratingAvg: newAvg,
+      tagCounts,
+      topTags,
     });
+  }
+
+  try {
+    await createNotification({
+      userId: revieweeId,
+      fromUserId: reviewerProfile.uid,
+      type: NOTIFICATION_TYPES.NEW_REVIEW,
+      title: 'New review received',
+      message: `You received a ${numRating}-star review on ${task.title}`,
+      gigId: taskId,
+    });
+  } catch {
+    // ignore non-fatal notification failure
   }
 
   return {
     id: reviewId,
+    gigId: taskId,
     taskId,
+    fromUserId: reviewerProfile.uid,
     reviewerId: reviewerProfile.uid,
+    toUserId: revieweeId,
     revieweeId,
+    role: reviewerRole,
     rating: numRating,
+    tags: cleanTags,
     comment: cleanComment,
     createdAt: new Date().toISOString(),
   };

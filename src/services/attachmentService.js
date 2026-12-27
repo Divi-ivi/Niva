@@ -1,4 +1,4 @@
-import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
+import { getDownloadURL, ref, uploadBytes, uploadString } from 'firebase/storage';
 import { shouldUseFirestore, storage } from '../firebase';
 import { MAX_ATTACHMENTS } from '../utils/constants';
 import { validateAttachmentFile } from '../utils/validators';
@@ -25,7 +25,7 @@ async function readFileAsDataUrl(file) {
   return '';
 }
 
-async function compressImageDataUrl(dataUrl, maxDim = 800) {
+async function compressImageDataUrl(dataUrl, maxDim = 800, quality = 0.78) {
   if (
     typeof document === 'undefined' ||
     (typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent || ''))
@@ -55,12 +55,86 @@ async function compressImageDataUrl(dataUrl, maxDim = 800) {
           return;
         }
         ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.78));
+        resolve(canvas.toDataURL('image/jpeg', quality));
       } catch {
         resolve(dataUrl);
       }
     };
     img.src = dataUrl;
+  });
+}
+
+export async function compressImageFile(
+  file,
+  { maxInlineBytes = 750000 } = {}
+) {
+  if (!file || !file.type?.startsWith('image/')) {
+    throw new Error('Please choose an image file (JPG, PNG, or WebP).');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('Selected image must be under 12 MB.');
+  }
+
+  const rawUrl = await readFileAsDataUrl(file);
+  if (!rawUrl) {
+    throw new Error('Could not read the selected image.');
+  }
+
+  let compressed = await compressImageDataUrl(rawUrl, 1024, 0.7);
+  if (compressed.length > maxInlineBytes) {
+    compressed = await compressImageDataUrl(rawUrl, 720, 0.55);
+  }
+  return compressed;
+}
+
+export const compressChatImageFile = compressImageFile;
+
+export async function uploadCompressedImage({
+  folder = 'chat-images',
+  scopeId,
+  uid,
+  file = null,
+  compressedDataUrl = '',
+  inlineLimitBytes = 850000,
+}) {
+  let dataUrl = compressedDataUrl;
+  if (!dataUrl) {
+    dataUrl = await compressImageFile(file, {
+      maxInlineBytes: Math.min(750000, inlineLimitBytes),
+    });
+  }
+
+  if (shouldUseFirestore() && storage) {
+    try {
+      const storageRef = ref(
+        storage,
+        `${folder}/${scopeId}/${uid}/${Date.now()}_image.jpg`
+      );
+      await uploadString(storageRef, dataUrl, 'data_url');
+      return await getDownloadURL(storageRef);
+    } catch {
+      // Fall back to compressed data URL only if cleanly below inline limit
+    }
+  }
+
+  if (dataUrl.length > inlineLimitBytes) {
+    throw new Error('Image is too large even after compression. Choose a smaller image.');
+  }
+  return dataUrl;
+}
+
+export function uploadChatImage({
+  uid,
+  applicationId,
+  file = null,
+  compressedDataUrl = '',
+}) {
+  return uploadCompressedImage({
+    folder: 'chat-images',
+    scopeId: applicationId,
+    uid,
+    file,
+    compressedDataUrl,
   });
 }
 

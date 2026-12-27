@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AdminDashboard } from './pages/AdminDashboard';
 import { Applicants } from './pages/Applicants';
 import { Browse } from './pages/Browse';
 import { EditProfile } from './pages/EditProfile';
@@ -90,6 +91,16 @@ export default function App() {
             }
           />
 
+          {/* 9b. Edit a Task */}
+          <Route
+            path="/tasks/:id/edit"
+            element={
+              <ProtectedRoute requireAuth>
+                <PostTask />
+              </ProtectedRoute>
+            }
+          />
+
           {/* 6. Task Detail */}
           <Route
             path="/tasks/:id"
@@ -171,6 +182,16 @@ export default function App() {
 
           {/* 14. Safety */}
           <Route path="/safety" element={<Safety />} />
+
+          {/* 14b. Exception-only Admin View (UID gated) */}
+          <Route
+            path="/admin"
+            element={
+              <ProtectedRoute requireAuth>
+                <AdminDashboard />
+              </ProtectedRoute>
+            }
+          />
 
           {/* 15. Coming Soon */}
           <Route path="/coming-soon" element={<FutureScope />} />

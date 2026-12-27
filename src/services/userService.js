@@ -1,15 +1,26 @@
 import {
   arrayRemove,
   arrayUnion,
+  collection,
   doc,
   getDoc,
+  getDocs,
+  query,
   serverTimestamp,
   setDoc,
   updateDoc,
+  where,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, shouldUseFirestore, storage } from '../firebase';
-import { AGE_TIERS, MAX_BIO_LENGTH, ROLES } from '../utils/constants';
+import {
+  AGE_TIERS,
+  MAX_BIO_LENGTH,
+  MAX_PORTFOLIO_ITEMS,
+  ROLES,
+} from '../utils/constants';
+import { validateUpiId } from '../utils/validators';
+import { uploadCompressedImage } from './attachmentService';
 import { loadDemoDb, saveDemoDb } from './demoStore';
 
 export async function getUserProfile(uid) {
@@ -73,7 +84,18 @@ export async function ensureFirestoreUserProfile(authUser) {
     emailVerified: Boolean(authUser.emailVerified),
     ratingAvg: 0,
     ratingCount: 0,
+    paidGigsCount: 0,
+    completedGigsCount: 0,
+    savedWorkers: [],
+    portfolioItems: [],
+    topTags: [],
+    tagCounts: {},
     blockedUids: [],
+    blockedUsers: [],
+    restricted: false,
+    restrictedAt: null,
+    appealStatus: '',
+    strikeCount: 0,
     createdAt: serverTimestamp(),
   };
 
@@ -296,4 +318,271 @@ export async function toggleSavedGig(uid, taskId, currentSavedIds = []) {
   });
 
   return { savedIds: nextSaved, isSaved: !alreadySaved };
+}
+
+export async function getPrivateUpiId(uid) {
+  if (!uid) return '';
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    return store.userPrivatePayouts?.[uid]?.upiId || '';
+  }
+
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'private', 'payout'));
+    if (!snap.exists()) return '';
+    return snap.data()?.upiId || '';
+  } catch {
+    return '';
+  }
+}
+
+export async function incrementUserReliabilityStat(uid, fieldName) {
+  if (!uid || !['paidGigsCount', 'completedGigsCount'].includes(fieldName)) {
+    return;
+  }
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    if (!store.users[uid]) return;
+    const current = Number(store.users[uid][fieldName] || 0);
+    store.users[uid] = {
+      ...store.users[uid],
+      [fieldName]: current + 1,
+    };
+    saveDemoDb(store);
+    return;
+  }
+
+  try {
+    const ref = doc(db, 'users', uid);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return;
+    const current = Number(snap.data()?.[fieldName] || 0);
+    await updateDoc(ref, {
+      [fieldName]: current + 1,
+    });
+  } catch {
+    // Non-fatal stats increment failure
+  }
+}
+
+export async function savePrivateUpiId(uid, rawUpiId) {
+  if (!uid) throw new Error('User ID is required.');
+  const cleanUpi = String(rawUpiId || '').trim();
+  const upiErr = validateUpiId(cleanUpi);
+  if (upiErr) throw new Error(upiErr);
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    store.userPrivatePayouts = store.userPrivatePayouts || {};
+    store.applicationPrivatePayouts = store.applicationPrivatePayouts || {};
+
+    if (cleanUpi) {
+      store.userPrivatePayouts[uid] = { upiId: cleanUpi, uid };
+    } else {
+      delete store.userPrivatePayouts[uid];
+    }
+
+    // Keep any pending/accepted applications from this worker synced
+    Object.values(store.applications || {}).forEach((app) => {
+      if (
+        app.workerId === uid &&
+        ['pending', 'accepted'].includes(app.status)
+      ) {
+        if (cleanUpi) {
+          store.applicationPrivatePayouts[app.id] = {
+            upiId: cleanUpi,
+            workerId: uid,
+          };
+        } else {
+          delete store.applicationPrivatePayouts[app.id];
+        }
+      }
+    });
+
+    saveDemoDb(store);
+    return cleanUpi;
+  }
+
+  await setDoc(doc(db, 'users', uid, 'private', 'payout'), {
+    upiId: cleanUpi,
+    uid,
+    updatedAt: serverTimestamp(),
+  });
+
+  // Sync to active worker applications so accepted posters see updated UPI ID immediately
+  try {
+    const appsSnap = await getDocs(
+      query(collection(db, 'applications'), where('workerId', '==', uid))
+    );
+    await Promise.all(
+      appsSnap.docs
+        .filter((d) => ['pending', 'accepted'].includes(d.data()?.status))
+        .map((d) =>
+          setDoc(doc(db, 'applications', d.id, 'private', 'payout'), {
+            upiId: cleanUpi,
+            workerId: uid,
+            updatedAt: serverTimestamp(),
+          })
+        )
+    );
+  } catch {
+    // Ignore sync errors on closed/unrelated applications
+  }
+
+  return cleanUpi;
+}
+
+function getSavedWorkersStorageKey(uid) {
+  return `niva_saved_workers_v1_${uid}`;
+}
+
+export function getCachedSavedWorkers(uid, profileSaved = []) {
+  const fromProfile = Array.isArray(profileSaved) ? profileSaved : [];
+  if (!uid) return fromProfile;
+  if (fromProfile.length > 0) return fromProfile;
+  try {
+    const raw = localStorage.getItem(getSavedWorkersStorageKey(uid));
+    if (!raw) return fromProfile;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : fromProfile;
+  } catch {
+    return fromProfile;
+  }
+}
+
+export function setCachedSavedWorkers(uid, workers = []) {
+  if (!uid) return;
+  try {
+    localStorage.setItem(getSavedWorkersStorageKey(uid), JSON.stringify(workers));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export async function toggleSavedWorker(
+  posterUid,
+  workerInfo,
+  currentSavedWorkers = []
+) {
+  if (!posterUid || !workerInfo?.uid) {
+    throw new Error('Log in to save workers.');
+  }
+  if (posterUid === workerInfo.uid) {
+    throw new Error('You cannot save yourself as a worker.');
+  }
+
+  const current = Array.isArray(currentSavedWorkers) ? currentSavedWorkers : [];
+  const exists = current.some((w) => w.uid === workerInfo.uid);
+  const nextWorkers = exists
+    ? current.filter((w) => w.uid !== workerInfo.uid)
+    : [
+        {
+          uid: workerInfo.uid,
+          name: workerInfo.name || 'Helper',
+          photoURL: workerInfo.photoURL || '',
+          savedAt: new Date().toISOString(),
+        },
+        ...current.filter((w) => w.uid !== workerInfo.uid),
+      ].slice(0, 50);
+
+  setCachedSavedWorkers(posterUid, nextWorkers);
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    if (store.users[posterUid]) {
+      store.users[posterUid] = {
+        ...store.users[posterUid],
+        savedWorkers: nextWorkers,
+      };
+      saveDemoDb(store);
+    }
+    return { savedWorkers: nextWorkers, isSaved: !exists };
+  }
+
+  await updateDoc(doc(db, 'users', posterUid), {
+    savedWorkers: nextWorkers,
+  });
+
+  return { savedWorkers: nextWorkers, isSaved: !exists };
+}
+
+export async function addPortfolioSample(
+  uid,
+  { title, caption = '', imageFile = null, compressedImageDataUrl = '' },
+  currentItems = []
+) {
+  if (!uid) throw new Error('Please log in to add portfolio samples.');
+  const existing = Array.isArray(currentItems) ? currentItems : [];
+  if (existing.length >= MAX_PORTFOLIO_ITEMS) {
+    throw new Error(`You can save up to ${MAX_PORTFOLIO_ITEMS} sample work items.`);
+  }
+  const cleanTitle = String(title || '').trim().slice(0, 80);
+  if (cleanTitle.length < 2) {
+    throw new Error('Give your sample a short title (at least 2 characters).');
+  }
+  const cleanCaption = String(caption || '').trim().slice(0, 240);
+
+  let imageUrl = '';
+  if (imageFile || compressedImageDataUrl) {
+    imageUrl = await uploadCompressedImage({
+      folder: 'portfolio',
+      scopeId: uid,
+      uid,
+      file: imageFile,
+      compressedDataUrl: compressedImageDataUrl,
+      inlineLimitBytes: 180000,
+    });
+  }
+
+  const item = {
+    id: `pf_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    title: cleanTitle,
+    caption: cleanCaption,
+    ...(imageUrl ? { imageUrl } : {}),
+    createdAt: new Date().toISOString(),
+  };
+
+  const nextItems = [item, ...existing].slice(0, MAX_PORTFOLIO_ITEMS);
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    if (!store.users[uid]) throw new Error('Profile not found.');
+    store.users[uid] = {
+      ...store.users[uid],
+      portfolioItems: nextItems,
+    };
+    saveDemoDb(store);
+    return nextItems;
+  }
+
+  await updateDoc(doc(db, 'users', uid), {
+    portfolioItems: nextItems,
+  });
+  return nextItems;
+}
+
+export async function removePortfolioSample(uid, sampleId, currentItems = []) {
+  if (!uid || !sampleId) return currentItems || [];
+  const nextItems = (Array.isArray(currentItems) ? currentItems : []).filter(
+    (item) => item.id !== sampleId
+  );
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    if (store.users[uid]) {
+      store.users[uid] = {
+        ...store.users[uid],
+        portfolioItems: nextItems,
+      };
+      saveDemoDb(store);
+    }
+    return nextItems;
+  }
+
+  await updateDoc(doc(db, 'users', uid), {
+    portfolioItems: nextItems,
+  });
+  return nextItems;
 }

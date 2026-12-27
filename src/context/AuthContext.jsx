@@ -6,11 +6,18 @@ import {
   subscribeAuth,
 } from '../services/authService';
 import {
+  NOTIFICATION_TYPES,
+  subscribeNotifications,
+} from '../services/notificationService';
+import {
   ensureFirestoreUserProfile,
   getCachedSavedGigIds,
+  getCachedSavedWorkers,
   getUserProfile,
   setCachedSavedGigIds,
+  setCachedSavedWorkers,
   toggleSavedGig,
+  toggleSavedWorker,
 } from '../services/userService';
 import { ROLES } from '../utils/constants';
 
@@ -22,16 +29,36 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [profileLoading, setProfileLoading] = useState(false);
   const [savedGigIds, setSavedGigIds] = useState([]);
+  const [savedWorkers, setSavedWorkers] = useState([]);
+  const [notifications, setNotifications] = useState([]);
 
   useEffect(() => {
     if (!user?.uid) {
       setSavedGigIds([]);
+      setSavedWorkers([]);
       return;
     }
     const merged = getCachedSavedGigIds(user.uid, profile?.savedGigs);
     setSavedGigIds(merged);
     setCachedSavedGigIds(user.uid, merged);
-  }, [user?.uid, profile?.savedGigs]);
+
+    const workers = getCachedSavedWorkers(user.uid, profile?.savedWorkers);
+    setSavedWorkers(workers);
+    setCachedSavedWorkers(user.uid, workers);
+  }, [user?.uid, profile?.savedGigs, profile?.savedWorkers]);
+
+  useEffect(() => {
+    if (!user?.uid || !user?.emailVerified) {
+      setNotifications([]);
+      return () => {};
+    }
+    const unsub = subscribeNotifications(
+      user.uid,
+      (list) => setNotifications(list),
+      () => {}
+    );
+    return () => unsub();
+  }, [user?.uid, user?.emailVerified]);
 
   const loadProfile = useCallback(async (uid) => {
     if (!uid) {
@@ -121,24 +148,74 @@ export function AuthProvider({ children }) {
     [user?.uid, savedGigIds]
   );
 
+  const toggleSaveWorker = useCallback(
+    async (workerInfo) => {
+      if (!user?.uid || !workerInfo?.uid) return null;
+      const previous = savedWorkers;
+      const exists = previous.some((w) => w.uid === workerInfo.uid);
+      const optimistic = exists
+        ? previous.filter((w) => w.uid !== workerInfo.uid)
+        : [
+            {
+              uid: workerInfo.uid,
+              name: workerInfo.name || 'Helper',
+              photoURL: workerInfo.photoURL || '',
+              savedAt: new Date().toISOString(),
+            },
+            ...previous,
+          ];
+      setSavedWorkers(optimistic);
+      try {
+        const res = await toggleSavedWorker(user.uid, workerInfo, previous);
+        setSavedWorkers(res.savedWorkers);
+        return res;
+      } catch (err) {
+        setSavedWorkers(previous);
+        setCachedSavedWorkers(user.uid, previous);
+        throw err;
+      }
+    },
+    [user?.uid, savedWorkers]
+  );
+
   const logout = useCallback(async () => {
     await logoutUser();
     setUser(null);
     setProfile(null);
     setSavedGigIds([]);
+    setSavedWorkers([]);
+    setNotifications([]);
   }, []);
+
+  const unreadChatAppIds = [
+    ...new Set(
+      notifications
+        .filter(
+          (n) =>
+            !n.read &&
+            n.type === NOTIFICATION_TYPES.NEW_MESSAGE &&
+            n.applicationId &&
+            n.fromUserId !== user?.uid
+        )
+        .map((n) => n.applicationId)
+    ),
+  ];
 
   const value = {
     user,
     profile,
     role: profile?.role || (user ? ROLES.MEMBER : null),
     savedGigIds,
+    savedWorkers,
+    notifications,
+    unreadChatAppIds,
     loading,
     profileLoading,
     isDemoMode: !isFirebaseConfigured,
     refreshProfile,
     reloadVerification,
     toggleSaveGig,
+    toggleSaveWorker,
     logout,
   };
 

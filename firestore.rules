@@ -9,6 +9,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Admin account UID (matches VITE_ADMIN_UID)
+    function isAdmin() {
+      return isVerifiedUser() && request.auth.uid == 'HGrmw7wCdVX11rF7Shvwje7bjCu2';
+    }
+
     function hasUserDoc() {
       return isSignedIn()
         && exists(/databases/$(database)/documents/users/$(request.auth.uid));
@@ -18,8 +23,18 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isNotRestricted() {
+      return !hasUserDoc()
+        || !('restricted' in currentUser())
+        || currentUser().restricted != true;
+    }
+
     function getTask(taskId) {
       return get(/databases/$(database)/documents/tasks/$(taskId)).data;
+    }
+
+    function getApplication(appId) {
+      return get(/databases/$(database)/documents/applications/$(appId)).data;
     }
 
     function taskRisk(task) {
@@ -41,6 +56,7 @@ service cloud.firestore {
 
       allow create: if isSignedIn()
         && request.auth.uid == userId
+        && !('upiId' in request.resource.data)
         && (!('role' in request.resource.data) || request.resource.data.role in ['member', 'poster', 'worker'])
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
@@ -48,6 +64,8 @@ service cloud.firestore {
         && (!('ageTier' in request.resource.data) || request.resource.data.ageTier in ['young_minor', 'older_minor', 'adult'])
         && (!('ratingAvg' in request.resource.data) || request.resource.data.ratingAvg == 0)
         && (!('ratingCount' in request.resource.data) || request.resource.data.ratingCount == 0)
+        && (!('restricted' in request.resource.data) || request.resource.data.restricted == false)
+        && (!('strikeCount' in request.resource.data) || request.resource.data.strikeCount == 0)
         && (
           !('isMinor' in request.resource.data) ||
           request.resource.data.isMinor == false ||
@@ -62,24 +80,94 @@ service cloud.firestore {
         );
 
       allow update: if isSignedIn() && resource != null && (
+        isAdmin() ||
         (
           request.auth.uid == userId
+          && !('upiId' in request.resource.data)
           && (!('role' in resource.data) || !('role' in request.resource.data) || request.resource.data.role == resource.data.role)
           && (!('dob' in resource.data) || !('dob' in request.resource.data) || request.resource.data.dob == resource.data.dob)
           && (!('ageTier' in resource.data) || !('ageTier' in request.resource.data) || request.resource.data.ageTier == resource.data.ageTier)
           && (!('isMinor' in resource.data) || !('isMinor' in request.resource.data) || request.resource.data.isMinor == resource.data.isMinor)
           && (!('ratingAvg' in resource.data) || !('ratingAvg' in request.resource.data) || request.resource.data.ratingAvg == resource.data.ratingAvg)
           && (!('ratingCount' in resource.data) || !('ratingCount' in request.resource.data) || request.resource.data.ratingCount == resource.data.ratingCount)
+          && (
+            !('restricted' in request.resource.data)
+            || (('restricted' in resource.data) && request.resource.data.restricted == resource.data.restricted)
+            || (!('restricted' in resource.data) && request.resource.data.restricted == false)
+          )
+          && (
+            !('restrictedAt' in request.resource.data)
+            || (('restrictedAt' in resource.data) && request.resource.data.restrictedAt == resource.data.restrictedAt)
+            || (!('restrictedAt' in resource.data) && request.resource.data.restrictedAt == null)
+          )
+          && (
+            !('strikeCount' in request.resource.data)
+            || (('strikeCount' in resource.data) && request.resource.data.strikeCount == resource.data.strikeCount)
+            || (!('strikeCount' in resource.data) && request.resource.data.strikeCount == 0)
+          )
+          && (
+            !('appealStatus' in request.resource.data)
+            || (('appealStatus' in resource.data) && request.resource.data.appealStatus == resource.data.appealStatus)
+            || (
+              ('restricted' in resource.data && resource.data.restricted == true)
+              && request.resource.data.appealStatus in ['submitted', 'expired']
+            )
+          )
+          && (!('savedWorkers' in request.resource.data) || (request.resource.data.savedWorkers is list && request.resource.data.savedWorkers.size() <= 50))
+          && (!('portfolioItems' in request.resource.data) || (request.resource.data.portfolioItems is list && request.resource.data.portfolioItems.size() <= 5))
         ) || (
           isVerifiedUser()
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingAvg', 'ratingCount'])
+          && request.auth.uid != userId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['strikeCount', 'restricted', 'restrictedAt'])
+          && request.resource.data.strikeCount is number
+          && request.resource.data.strikeCount == (
+            ('strikeCount' in resource.data && resource.data.strikeCount is number)
+              ? resource.data.strikeCount + 1
+              : 1
+          )
+          && (
+            !('restricted' in request.resource.data)
+            || (('restricted' in resource.data) && request.resource.data.restricted == resource.data.restricted)
+            || (request.resource.data.strikeCount >= 2 && request.resource.data.restricted == true)
+          )
+        ) || (
+          isVerifiedUser()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ratingAvg', 'ratingCount', 'topTags', 'tagCounts'])
           && request.resource.data.ratingCount == resource.data.ratingCount + 1
           && request.resource.data.ratingAvg >= 1
           && request.resource.data.ratingAvg <= 5
+        ) || (
+          isVerifiedUser()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['completedGigsCount'])
+          && request.resource.data.completedGigsCount is number
+          && request.resource.data.completedGigsCount == (
+            ('completedGigsCount' in resource.data && resource.data.completedGigsCount is number)
+              ? resource.data.completedGigsCount + 1
+              : 1
+          )
+        ) || (
+          isVerifiedUser()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paidGigsCount'])
+          && request.resource.data.paidGigsCount is number
+          && request.resource.data.paidGigsCount == (
+            ('paidGigsCount' in resource.data && resource.data.paidGigsCount is number)
+              ? resource.data.paidGigsCount + 1
+              : 1
+          )
         )
       );
 
       allow delete: if false;
+
+      // Private user payout info (e.g., UPI ID) readable & writable only by owner
+      match /private/{docId} {
+        allow read: if isVerifiedUser() && request.auth.uid == userId;
+        allow create, update: if isSignedIn()
+          && request.auth.uid == userId
+          && (!('uid' in request.resource.data) || request.resource.data.uid == userId)
+          && (!('upiId' in request.resource.data) || request.resource.data.upiId is string);
+        allow delete: if false;
+      }
     }
 
     // Tasks collection (gigs) — email verification required for Browse, Post, and Update
@@ -87,6 +175,7 @@ service cloud.firestore {
       allow read: if isVerifiedUser();
 
       allow create: if isVerifiedUser()
+        && isNotRestricted()
         && request.resource.data.posterId == request.auth.uid
         && request.resource.data.title is string
         && request.resource.data.title.size() >= 3
@@ -96,13 +185,56 @@ service cloud.firestore {
         && request.resource.data.mode in ['online', 'offline']
         && request.resource.data.riskLevel in ['non_harm', 'possibly_harmful', 'harmful']
         && request.resource.data.status == 'open'
-        && request.resource.data.paymentStatus == 'unpaid';
+        && request.resource.data.paymentStatus == 'unpaid'
+        && !('exactAddress' in request.resource.data);
 
-      allow update: if isVerifiedUser()
-        && resource.data.posterId == request.auth.uid
-        && request.resource.data.posterId == resource.data.posterId;
+      allow update: if isVerifiedUser() && (
+        isAdmin() ||
+        (
+          resource.data.posterId == request.auth.uid
+          && request.resource.data.posterId == resource.data.posterId
+          && !('exactAddress' in request.resource.data)
+        ) || (
+          resource.data.status == 'open'
+          && request.auth.uid != resource.data.posterId
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reportCount', 'status', 'autoFlagged', 'flaggedAt'])
+          && request.resource.data.reportCount is number
+          && request.resource.data.reportCount == (
+            ('reportCount' in resource.data && resource.data.reportCount is number)
+              ? resource.data.reportCount + 1
+              : 1
+          )
+          && (
+            (
+              request.resource.data.reportCount >= 3
+              && request.resource.data.status == 'hidden'
+              && request.resource.data.autoFlagged == true
+            ) || (
+              request.resource.data.reportCount < 3
+              && request.resource.data.status == resource.data.status
+            )
+          )
+        )
+      );
 
       allow delete: if false;
+
+      // Exact private address for offline/either gigs — readable ONLY by poster or accepted worker
+      match /private/{docId} {
+        allow read: if isVerifiedUser() && (
+          getTask(taskId).posterId == request.auth.uid
+          || (
+            getTask(taskId).acceptedWorkerId == request.auth.uid
+            && getTask(taskId).status in ['assigned', 'completed']
+          )
+        );
+
+        allow create, update: if isVerifiedUser()
+          && getTask(taskId).posterId == request.auth.uid
+          && request.resource.data.posterId == request.auth.uid;
+
+        allow delete: if false;
+      }
     }
 
     // Applications collection (doc ID = taskId_workerId) — email verification required
@@ -119,8 +251,10 @@ service cloud.firestore {
       );
 
       allow create: if isVerifiedUser()
+        && isNotRestricted()
         && appId == request.resource.data.taskId + '_' + request.auth.uid
         && request.resource.data.workerId == request.auth.uid
+        && !('workerUpiId' in request.resource.data)
         && request.resource.data.posterId == getTask(request.resource.data.taskId).posterId
         && request.auth.uid != getTask(request.resource.data.taskId).posterId
         && request.resource.data.status == 'pending'
@@ -135,16 +269,96 @@ service cloud.firestore {
           && request.resource.data.status == 'withdrawn'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
         ) ||
-        // Poster accepts or rejects pending applicant
+        // Worker marks accepted work completed or confirms payment received
+        (
+          request.auth.uid == resource.data.workerId
+          && resource.data.status == 'accepted'
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'workerMarkedDone',
+            'workerMarkedDoneAt',
+            'paymentStatus',
+            'paymentConfirmedAt'
+          ])
+          && (
+            !('paymentStatus' in request.resource.data)
+            || request.resource.data.paymentStatus == resource.data.paymentStatus
+            || (
+              resource.data.paymentStatus == 'paid_by_poster'
+              && request.resource.data.paymentStatus == 'confirmed_received'
+            )
+          )
+        ) ||
+        // Poster accepts or rejects pending applicant (optionally stamping acceptedAt)
         (
           request.auth.uid == resource.data.posterId
           && resource.data.status == 'pending'
           && request.resource.data.status in ['accepted', 'rejected']
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'acceptedAt'])
+        ) ||
+        // Poster records completion timestamp or marks accepted application as paid
+        (
+          request.auth.uid == resource.data.posterId
+          && resource.data.status == 'accepted'
+          && request.resource.data.status == resource.data.status
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'completedAt',
+            'paymentStatus',
+            'paidAt'
+          ])
+          && (
+            !('paymentStatus' in request.resource.data)
+            || request.resource.data.paymentStatus == resource.data.paymentStatus
+            || request.resource.data.paymentStatus == 'paid_by_poster'
+          )
         )
       );
 
       allow delete: if false;
+
+      // Worker UPI ID for an application — revealed to poster ONLY once status is accepted
+      match /private/{docId} {
+        allow read: if isVerifiedUser() && (
+          getApplication(appId).workerId == request.auth.uid
+          || (
+            getApplication(appId).posterId == request.auth.uid
+            && getApplication(appId).status == 'accepted'
+          )
+        );
+
+        allow create, update: if isSignedIn()
+          && getApplication(appId).workerId == request.auth.uid
+          && request.resource.data.workerId == request.auth.uid
+          && (!('upiId' in request.resource.data) || request.resource.data.upiId is string);
+
+        allow delete: if false;
+      }
+
+      // 1-to-1 Gig Chat messages — readable & creatable ONLY by poster and accepted worker
+      match /messages/{messageId} {
+        allow read: if isVerifiedUser()
+          && getApplication(appId).status in ['accepted', 'completed']
+          && (
+            getApplication(appId).posterId == request.auth.uid
+            || getApplication(appId).workerId == request.auth.uid
+          );
+
+        allow create: if isVerifiedUser()
+          && getApplication(appId).status in ['accepted', 'completed']
+          && (
+            getApplication(appId).posterId == request.auth.uid
+            || getApplication(appId).workerId == request.auth.uid
+          )
+          && request.resource.data.senderId == request.auth.uid
+          && (!('text' in request.resource.data) || (request.resource.data.text is string && request.resource.data.text.size() <= 1000))
+          && (!('imageUrl' in request.resource.data) || (request.resource.data.imageUrl is string && request.resource.data.imageUrl.size() <= 900000))
+          && (
+            ('text' in request.resource.data && request.resource.data.text.size() > 0)
+            || ('imageUrl' in request.resource.data && request.resource.data.imageUrl.size() > 0)
+          );
+
+        allow update, delete: if false;
+      }
     }
 
     // Reviews collection (doc ID = taskId_reviewerId)
@@ -171,7 +385,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Reports collection (reviewed manually in Firebase Console)
+    // Reports collection (auto-guardrail counts + admin review)
     match /reports/{reportId} {
       allow create: if isVerifiedUser()
         && request.resource.data.reporterId == request.auth.uid
@@ -179,7 +393,126 @@ service cloud.firestore {
         && request.resource.data.reason is string
         && request.resource.data.reason.size() > 0;
 
-      allow read, update, delete: if false;
+      allow read: if isAdmin()
+        || (isVerifiedUser() && resource.data.reporterId == request.auth.uid);
+
+      allow update, delete: if false;
+    }
+
+    // Two-Way Disputes — participants can create & read disputes they are part of; admin can resolve
+    match /disputes/{disputeId} {
+      allow read: if isAdmin()
+        || (
+          isVerifiedUser()
+          && (
+            resource.data.reportedByUid == request.auth.uid
+            || resource.data.reportedAgainstUid == request.auth.uid
+          )
+        );
+
+      allow create: if isVerifiedUser()
+        && request.resource.data.applicationId is string
+        && request.resource.data.gigId is string
+        && request.resource.data.reportedByUid == request.auth.uid
+        && request.resource.data.reportedAgainstUid is string
+        && request.resource.data.reportedAgainstUid != request.auth.uid
+        && request.resource.data.role in ['worker', 'poster']
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() > 0
+        && request.resource.data.status == 'open'
+        && (!('screenshotUrl' in request.resource.data) || (request.resource.data.screenshotUrl is string && request.resource.data.screenshotUrl.size() <= 900000))
+        && getApplication(request.resource.data.applicationId).status in ['accepted', 'completed']
+        && (
+          (
+            request.resource.data.role == 'worker'
+            && request.auth.uid == getApplication(request.resource.data.applicationId).workerId
+            && request.resource.data.reportedAgainstUid == getApplication(request.resource.data.applicationId).posterId
+          ) || (
+            request.resource.data.role == 'poster'
+            && request.auth.uid == getApplication(request.resource.data.applicationId).posterId
+            && request.resource.data.reportedAgainstUid == getApplication(request.resource.data.applicationId).workerId
+          )
+        );
+
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // 15-Day Appeals — restricted users create & read their own appeal; admin approves/rejects
+    match /appeals/{appealId} {
+      allow read: if isAdmin()
+        || (isVerifiedUser() && resource.data.userId == request.auth.uid);
+
+      allow create: if isVerifiedUser()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.appealNote is string
+        && request.resource.data.appealNote.size() >= 5
+        && request.resource.data.status == 'pending'
+        && (!('appealProofUrl' in request.resource.data) || (request.resource.data.appealProofUrl is string && request.resource.data.appealProofUrl.size() <= 900000));
+
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // In-App Notifications collection — recipient reads & marks read; verified users / admin create valid event alerts
+    match /notifications/{notificationId} {
+      allow read: if isVerifiedUser()
+        && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerifiedUser()
+        && request.resource.data.userId is string
+        && request.resource.data.userId != request.auth.uid
+        && request.resource.data.type in [
+          'new_applicant',
+          'application_accepted',
+          'gig_completed',
+          'new_review',
+          'new_message',
+          'direct_invite',
+          'account_restored'
+        ]
+        && request.resource.data.title is string
+        && request.resource.data.message is string
+        && request.resource.data.read == false
+        && (
+          !('fromUserId' in request.resource.data)
+          || request.resource.data.fromUserId == request.auth.uid
+        )
+        && (
+          request.resource.data.type != 'account_restored'
+          || isAdmin()
+        )
+        && (
+          request.resource.data.type != 'direct_invite'
+          || (
+            request.resource.data.gigId is string
+            && getTask(request.resource.data.gigId).posterId == request.auth.uid
+          )
+        )
+        && (
+          request.resource.data.type != 'new_message'
+          || (
+            request.resource.data.applicationId is string
+            && getApplication(request.resource.data.applicationId).status in ['accepted', 'completed']
+            && (
+              (
+                request.auth.uid == getApplication(request.resource.data.applicationId).posterId
+                && request.resource.data.userId == getApplication(request.resource.data.applicationId).workerId
+              ) || (
+                request.auth.uid == getApplication(request.resource.data.applicationId).workerId
+                && request.resource.data.userId == getApplication(request.resource.data.applicationId).posterId
+              )
+            )
+          )
+        );
+
+      allow update: if isVerifiedUser()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read'])
+        && request.resource.data.read == true;
+
+      allow delete: if false;
     }
   }
 }

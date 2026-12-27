@@ -1,41 +1,90 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  adminApproveAppeal,
+  adminRejectAppeal,
+  adminResolveDispute,
+  adminRestoreGig,
+  fetchAdminDashboardData,
+} from '../src/services/adminService';
+import {
+  getAppealWindowInfo,
+  submitAppeal,
+  syncExpiredAppealStatus,
+} from '../src/services/appealService';
 import { loginUser, signupUser } from '../src/services/authService';
 import {
   acceptApplicant,
   applyToTask,
+  confirmPaymentReceivedByWorker,
   getApplicationsForTask,
   getApplicationsForWorker,
+  getCompletedSimilarGigsForWorker,
+  markApplicationPaidByPoster,
+  markWorkDoneByWorker,
   withdrawApplication,
 } from '../src/services/applicationService';
+import {
+  sendApplicationMessage,
+  subscribeApplicationMessages,
+} from '../src/services/chatService';
 import { loadDemoDb, resetDemoDb } from '../src/services/demoStore';
-import { getReviewsForUser, submitReview } from '../src/services/reviewService';
+import { createDispute, getDisputesForUser } from '../src/services/disputeService';
+import {
+  computeTopTagsFromReviews,
+  getReviewsForUser,
+  submitReview,
+} from '../src/services/reviewService';
 import { blockUser, createReport } from '../src/services/safetyService';
 import {
   createTask,
+  getCompletedGigsByWorker,
   getOpenTasks,
   getPosterTasks,
   getTaskById,
   getTasksByIds,
   markTaskCompleted,
   markTaskPaidSimulated,
+  toggleTaskPauseStatus,
+  updateTask,
 } from '../src/services/taskService';
 import {
+  addPortfolioSample,
   getCachedSavedGigIds,
+  getPrivateUpiId,
   getUserProfile,
   markAccountVerified,
+  removePortfolioSample,
+  savePrivateUpiId,
   toggleSavedGig,
+  toggleSavedWorker,
 } from '../src/services/userService';
+import {
+  markAllNotificationsRead,
+  markChatNotificationsRead,
+  markNotificationRead,
+  NOTIFICATION_TYPES,
+  subscribeNotifications,
+} from '../src/services/notificationService';
 import { AGE_TIERS, CATEGORIES, RISK_LEVELS } from '../src/utils/constants';
 import { SEED_TASKS, SEED_USERS } from '../src/utils/seedData';
 import {
+  formatGigShareMessage,
+  getWhatsAppShareUrl,
+} from '../src/utils/share';
+import {
+  buildUpiDeepLink,
   calculateAge,
   getAgeTierFromDob,
+  getDueDateStatus,
   isMinorFromDob,
+  isTaskExpired,
   validateAttachmentFile,
   validateDob,
   validateGuardianConsent,
+  validateTaskForm,
+  validateUpiId,
 } from '../src/utils/validators';
 
 function createMemoryStorage() {
@@ -249,7 +298,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Paint 5 terracotta pots with botanical patterns',
       description: 'Need 5 small herb pots painted neatly for our bakery shelf.',
       category: 'Painting',
-      date: '2026-12-10',
+      date: '2027-01-03',
       mode: 'online',
       city: '',
       pay: 500,
@@ -288,7 +337,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Ananya also posting a tutoring gig',
       description: 'Checking that legacy worker accounts can also post gigs.',
       category: 'Tutoring',
-      date: '2026-12-14',
+      date: '2027-01-04',
       mode: 'online',
       city: '',
       pay: 300,
@@ -466,7 +515,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
         title: 'Coach Class 8 science revision',
         description: 'Review chapter notes either over video call or at our home study table.',
         category: 'Tutoring',
-        date: '2026-12-18',
+        date: '2027-01-03',
         workMode: 'either',
         state: '',
         city: '',
@@ -481,7 +530,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Help organize study notes in Kota',
       description: 'Sort printed mock tests or guide over a call before exams.',
       category: 'Tutoring',
-      date: '2026-12-18',
+      date: '2027-01-03',
       workMode: 'either',
       state: 'Rajasthan',
       city: 'Kota',
@@ -507,7 +556,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Legacy Bengaluru shop flyer help',
       description: 'Old schema task created without workMode or state fields.',
       category: 'Errands',
-      date: '2026-12-19',
+      date: '2027-01-04',
       mode: 'offline',
       city: 'Bengaluru',
       pay: 300,
@@ -679,18 +728,1172 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       noExperienceOnly: true,
     });
     expect(matchedDeadlineExp.some((t) => t.id === 'task_exp_optional')).toBe(true);
+
+    // Multi-category, multi-date, weekend-only, minPay tiers, urgency vs flexible, and experience filters
+    const sundayGig = await createTask(worker, {
+      title: 'Weekend portrait photography meetup',
+      description: 'Shoot casual portrait photos at Cubbon Park on Sunday.',
+      category: 'Design',
+      date: '2027-01-03', // Sunday
+      workMode: 'offline',
+      state: 'Karnataka',
+      city: 'Bengaluru',
+      workLocation: 'Cubbon Park Gate',
+      pay: 2000,
+      experienceRequired: true,
+    });
+    const mondayGig = await createTask(worker, {
+      title: 'Weekday math worksheet review',
+      description: 'Check 15 geometry solutions cleanly from home.',
+      category: 'Tutoring',
+      date: '2027-01-04', // Monday
+      workMode: 'online',
+      pay: 1000,
+      experience: 0,
+      flexible: true,
+    });
+
+    const multiCat = await getOpenTasks(worker, {
+      selectedCategories: ['Design', 'Tutoring'],
+    });
+    expect(multiCat.some((t) => t.id === sundayGig.id)).toBe(true);
+    expect(multiCat.some((t) => t.id === mondayGig.id)).toBe(true);
+
+    const multiDates = await getOpenTasks(worker, {
+      selectedDates: ['2027-01-03', '2027-01-04'],
+    });
+    expect(multiDates.some((t) => t.id === sundayGig.id)).toBe(true);
+    expect(multiDates.some((t) => t.id === mondayGig.id)).toBe(true);
+
+    const weekendTasks = await getOpenTasks(worker, { weekendOnly: true });
+    expect(weekendTasks.some((t) => t.id === sundayGig.id)).toBe(true);
+    expect(weekendTasks.some((t) => t.id === mondayGig.id)).toBe(false);
+
+    const pay2000Plus = await getOpenTasks(worker, { minPay: 2000 });
+    expect(pay2000Plus.every((t) => Number(t.pay) >= 2000)).toBe(true);
+    expect(pay2000Plus.some((t) => t.id === sundayGig.id)).toBe(true);
+    expect(pay2000Plus.some((t) => t.id === mondayGig.id)).toBe(false);
+
+    const urgentOnly = await getOpenTasks(worker, { urgency: 'urgent' });
+    expect(urgentOnly.some((t) => t.id === taggedTask.id)).toBe(true);
+    expect(urgentOnly.some((t) => t.id === mondayGig.id)).toBe(false);
+
+    const flexibleOnly = await getOpenTasks(worker, { urgency: 'flexible' });
+    expect(flexibleOnly.some((t) => t.id === mondayGig.id)).toBe(true);
+
+    const zeroExpOnly = await getOpenTasks(worker, { experienceFilter: 'none' });
+    expect(zeroExpOnly.some((t) => t.id === mondayGig.id)).toBe(true);
+    expect(zeroExpOnly.some((t) => t.id === sundayGig.id)).toBe(false);
+
+    const expRequiredOnly = await getOpenTasks(worker, {
+      experienceFilter: 'required',
+    });
+    expect(expRequiredOnly.some((t) => t.id === sundayGig.id)).toBe(true);
+    expect(expRequiredOnly.some((t) => t.id === mondayGig.id)).toBe(false);
   });
 
-  it('keeps firestore.rules permissive for verified users across users, tasks, and applications', () => {
+  it('enforces exactAddress privacy, records step timestamps, tags reviews, stores blockedUsers, and attaches single similar gig reference', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    const created = await createTask(poster, {
+      title: 'Private address organizer task',
+      description: 'Sort community book cartons at our apartment library room.',
+      category: 'Other',
+      date: '2026-12-28',
+      workMode: 'offline',
+      state: 'Karnataka',
+      city: 'Bengaluru',
+      workLocation: 'Indiranagar 12th Main',
+      exactAddress: 'Tower C, Flat 904, Banyan Grove',
+      pay: 650,
+    });
+
+    // Browse & other workers must never receive private exactAddress before acceptance
+    const listed = await getOpenTasks(worker);
+    const openMatch = listed.find((t) => t.id === created.id);
+    expect(openMatch.exactAddress).toBe('');
+
+    const preAcceptDetail = await getTaskById(created.id, worker);
+    expect(preAcceptDetail.exactAddress).toBe('');
+    const posterDetail = await getTaskById(created.id, poster);
+    expect(posterDetail.exactAddress).toBe('Tower C, Flat 904, Banyan Grove');
+
+    // Completed similar gig lookup finds Ananya's completed 'Other' gig
+    const similar = await getCompletedSimilarGigsForWorker(worker, created);
+    expect(similar.some((s) => s.taskId === 'task_poster_proofread')).toBe(true);
+    const selectedRef = similar.find((s) => s.taskId === 'task_poster_proofread');
+
+    const app = await applyToTask({
+      task: created,
+      workerProfile: worker,
+      message: 'Happy to help organize cartons carefully!',
+      referenceGig: selectedRef,
+    });
+    expect(app.appliedAt).toBeTruthy();
+    expect(app.referenceGig.taskId).toBe('task_poster_proofread');
+
+    const acceptedTask = await acceptApplicant({
+      taskId: created.id,
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+    expect(acceptedTask.acceptedAt).toBeTruthy();
+
+    // Accepted worker can now see exactAddress
+    const postAcceptDetail = await getTaskById(created.id, worker);
+    expect(postAcceptDetail.exactAddress).toBe('Tower C, Flat 904, Banyan Grove');
+
+    const completedTask = await markTaskCompleted(created.id, poster.uid);
+    expect(completedTask.completedAt).toBeTruthy();
+
+    const posterRev = await submitReview({
+      taskId: created.id,
+      reviewerProfile: poster,
+      rating: 5,
+      tags: ['On time', 'Polite'],
+    });
+    expect(posterRev.role).toBe('poster');
+    expect(posterRev.tags).toEqual(['On time', 'Polite']);
+
+    const reviews = await getReviewsForUser(worker.uid);
+    const top = computeTopTagsFromReviews(reviews);
+    expect(top).toContain('On time');
+
+    // Blocking populates users/{uid}.blockedUsers and hides their tasks
+    const updatedBlocker = await blockUser(worker.uid, poster.uid);
+    expect(updatedBlocker.blockedUsers).toContain(poster.uid);
+  });
+
+  it('tracks pendingApplicantCount, updates gig fields, and toggles paused/reopened visibility between Browse and My Posted Gigs', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    // Seed task_canva_menu has 3 pending applicants
+    const initialPosterTasks = await getPosterTasks(poster.uid);
+    const canvaTask = initialPosterTasks.find((t) => t.id === 'task_canva_menu');
+    expect(canvaTask.pendingApplicantCount).toBe(3);
+
+    // Edit existing gig details including private exactAddress
+    const edited = await updateTask(poster, 'task_canva_menu', {
+      title: 'Design 4 warm-toned Canva bakery menu cards',
+      description: 'Updated brief with 4 A5 printable cards for our weekend stall.',
+      category: 'Design',
+      date: '2026-12-29',
+      workMode: 'offline',
+      state: 'Karnataka',
+      city: 'Bengaluru',
+      workLocation: 'Indiranagar 100ft Rd',
+      exactAddress: 'Bakery Backdoor, Lane 4',
+      pay: 850,
+    });
+    expect(edited.title).toBe('Design 4 warm-toned Canva bakery menu cards');
+    expect(edited.pay).toBe(850);
+    const posterEditedView = await getTaskById('task_canva_menu', poster);
+    expect(posterEditedView.exactAddress).toBe('Bakery Backdoor, Lane 4');
+
+    // Pause -> hidden from public Browse, kept in My Posted Gigs, kept in existing worker's Applied list
+    const paused = await toggleTaskPauseStatus('task_canva_menu', poster.uid);
+    expect(paused.status).toBe('paused');
+
+    const browseWhilePaused = await getOpenTasks(worker);
+    expect(browseWhilePaused.some((t) => t.id === 'task_canva_menu')).toBe(false);
+
+    const posterAfterPause = await getPosterTasks(poster.uid);
+    expect(posterAfterPause.some((t) => t.id === 'task_canva_menu' && t.status === 'paused')).toBe(
+      true
+    );
+
+    const workerAppsWhilePaused = await getApplicationsForWorker(worker);
+    expect(workerAppsWhilePaused.some((a) => a.taskId === 'task_canva_menu')).toBe(true);
+
+    // Reopen -> returns to Open and public Browse feed
+    const reopened = await toggleTaskPauseStatus('task_canva_menu', poster.uid);
+    expect(reopened.status).toBe('open');
+    const browseAfterReopen = await getOpenTasks(worker);
+    expect(browseAfterReopen.some((t) => t.id === 'task_canva_menu')).toBe(true);
+  });
+
+  it('triggers strictly the 4 notification events (new_applicant, application_accepted, gig_completed, new_review) and marks read cleanly', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    const posterFeed = [];
+    const workerFeed = [];
+    const unsubPoster = subscribeNotifications(poster.uid, (list) => {
+      posterFeed.splice(0, posterFeed.length, ...list);
+    });
+    const unsubWorker = subscribeNotifications(worker.uid, (list) => {
+      workerFeed.splice(0, workerFeed.length, ...list);
+    });
+
+    // Create/Edit/Pause must NOT create notifications
+    const task = await createTask(poster, {
+      title: 'Arrange community art supplies',
+      description: 'Group markers and sketch pads cleanly by color.',
+      category: 'Design',
+      date: '2026-12-30',
+      workMode: 'online',
+      pay: 450,
+    });
+    await updateTask(poster, task.id, {
+      title: 'Arrange community art supplies',
+      description: 'Group markers and sketch pads cleanly by color and box.',
+      category: 'Design',
+      date: '2026-12-30',
+      workMode: 'online',
+      pay: 500,
+    });
+    await toggleTaskPauseStatus(task.id, poster.uid);
+    await toggleTaskPauseStatus(task.id, poster.uid);
+    expect(posterFeed.length).toBe(0);
+    expect(workerFeed.length).toBe(0);
+
+    // 1. new_applicant -> notifies poster
+    const app = await applyToTask({
+      task,
+      workerProfile: worker,
+      message: 'Happy to organize the art supplies today!',
+    });
+    expect(posterFeed.length).toBe(1);
+    expect(posterFeed[0].type).toBe(NOTIFICATION_TYPES.NEW_APPLICANT);
+    expect(posterFeed[0].message).toContain('Arrange community art supplies');
+    expect(posterFeed[0].read).toBe(false);
+
+    await markNotificationRead(posterFeed[0].id, poster.uid);
+    expect(posterFeed[0].read).toBe(true);
+
+    // 2. application_accepted -> notifies accepted applicant
+    await acceptApplicant({
+      taskId: task.id,
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+    expect(workerFeed[0].type).toBe(NOTIFICATION_TYPES.APPLICATION_ACCEPTED);
+    expect(workerFeed[0].message).toContain('Tap to view exact address');
+
+    // 3. gig_completed -> notifies accepted worker
+    await markTaskCompleted(task.id, poster.uid);
+    expect(workerFeed[0].type).toBe(NOTIFICATION_TYPES.GIG_COMPLETED);
+    expect(workerFeed[0].message).toContain('Leave a quick review!');
+    expect(workerFeed.length).toBe(2);
+
+    // Mark all worker notifications as read
+    await markAllNotificationsRead(worker.uid, workerFeed);
+    expect(workerFeed.every((n) => n.read === true)).toBe(true);
+
+    // 4. new_review -> notifies reviewee
+    await submitReview({
+      taskId: task.id,
+      reviewerProfile: poster,
+      rating: 5,
+      tags: ['On time'],
+    });
+    expect(workerFeed[0].type).toBe(NOTIFICATION_TYPES.NEW_REVIEW);
+    expect(workerFeed[0].message).toContain('5-star review');
+
+    unsubPoster();
+    unsubWorker();
+  });
+
+  it('keeps UPI ID private until accepted, supports UPI deep link, worker done flag, and two-way payment confirmation', async () => {
+    expect(validateUpiId('bad-upi')).toBeTruthy();
+    expect(validateUpiId('ananya@okaxis')).toBe('');
+
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    // Save private UPI ID on worker's account (not leaked on public profile doc)
+    await savePrivateUpiId(worker.uid, 'ananya@okaxis');
+    expect(await getPrivateUpiId(worker.uid)).toBe('ananya@okaxis');
+    const publicWorkerDoc = await getUserProfile(worker.uid);
+    expect(publicWorkerDoc.upiId).toBeUndefined();
+
+    const task = await createTask(poster, {
+      title: 'Format inventory pricing sheet',
+      description: 'Clean up 80 item SKUs and format prices clearly.',
+      category: 'Data Entry',
+      date: '2026-12-29',
+      workMode: 'online',
+      pay: 550,
+      paymentMode: 'advance_50',
+    });
+    expect(task.paymentMode).toBe('advance_50');
+
+    const app = await applyToTask({
+      task,
+      workerProfile: worker,
+      message: 'Happy to format the inventory sheet carefully!',
+    });
+    expect(app.paymentStatus).toBe('unpaid');
+    expect(app.workerMarkedDone).toBe(false);
+
+    // Before accepting: poster cannot see worker's private UPI ID
+    const pendingApps = await getApplicationsForTask(task.id, poster);
+    expect(pendingApps[0].workerUpiId).toBe('');
+
+    // After accepting: poster sees workerUpiId + deep link
+    await acceptApplicant({
+      taskId: task.id,
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+    const acceptedApps = await getApplicationsForTask(task.id, poster);
+    expect(acceptedApps[0].workerUpiId).toBe('ananya@okaxis');
+    expect(
+      buildUpiDeepLink({
+        upiId: acceptedApps[0].workerUpiId,
+        workerName: acceptedApps[0].workerName,
+        amount: task.pay,
+        gigTitle: task.title,
+      })
+    ).toContain('upi://pay?pa=ananya@okaxis&pn=Ananya%20Verma&am=550&cu=INR');
+
+    // Worker marks work completed -> poster notifies -> poster marks paid -> worker confirms receipt
+    const markedDone = await markWorkDoneByWorker({
+      applicationId: app.id,
+      workerProfile: worker,
+    });
+    expect(markedDone.workerMarkedDone).toBe(true);
+
+    // Cannot confirm payment received before poster marks paid
+    await expect(
+      confirmPaymentReceivedByWorker({
+        applicationId: app.id,
+        workerUid: worker.uid,
+      })
+    ).rejects.toThrow(/not marked/i);
+
+    const paidByPoster = await markApplicationPaidByPoster({
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+    expect(paidByPoster.paymentStatus).toBe('paid_by_poster');
+
+    const confirmed = await confirmPaymentReceivedByWorker({
+      applicationId: app.id,
+      workerUid: worker.uid,
+    });
+    expect(confirmed.paymentStatus).toBe('confirmed_received');
+  });
+
+  it('keeps firestore.rules permissive for verified users and enforces private subcollection, UPI, & notification security', () => {
     const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
     expect(rules).toContain('request.auth.token.email_verified == true');
     expect(rules).toContain('match /users/{userId}');
+    expect(rules).toContain("!('upiId' in request.resource.data)");
+    expect(rules).toContain('allow read: if isVerifiedUser() && request.auth.uid == userId;');
+    expect(rules).toContain('allow create, update: if isSignedIn()');
+    expect(rules).toContain('request.resource.data.upiId is string');
     expect(rules).toContain('request.auth.uid == userId');
     expect(rules).toContain('match /tasks/{taskId}');
+    expect(rules).toContain("!('exactAddress' in request.resource.data)");
+    expect(rules).toContain('match /private/{docId}');
+    expect(rules).toContain('getTask(taskId).acceptedWorkerId == request.auth.uid');
+    expect(rules).toContain('getApplication(appId).status == \'accepted\'');
+    expect(rules).toContain("!('workerUpiId' in request.resource.data)");
+    expect(rules).toContain('match /notifications/{notificationId}');
+    expect(rules).toContain('resource.data.userId == request.auth.uid');
+    expect(rules).toContain("affectedKeys().hasOnly(['read'])");
     expect(rules).toContain('allow read: if isVerifiedUser();');
     expect(rules).toContain('request.resource.data.posterId == request.auth.uid');
     expect(rules).toContain('function hasUserDoc()');
     expect(rules).toContain('resource.data.workerId == request.auth.uid');
     expect(rules).toContain('resource.data.posterId == request.auth.uid');
   });
+
+  it('supports work-from-home physical pickup/delivery gigs, private address gating, and Pickup / Delivery filtering', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    const invalidCheck = validateTaskForm({
+      title: 'Paint canvas sign at home',
+      description: 'Create an A2 hand-painted canvas welcome sign from home.',
+      category: 'Design',
+      date: '2026-12-30',
+      workMode: 'online',
+      hasPhysicalHandoff: true,
+      handoffType: 'deliver',
+      state: '',
+      city: '',
+      workLocation: '',
+      pay: 600,
+    });
+    expect(invalidCheck.valid).toBe(false);
+    expect(invalidCheck.errors.state).toBeTruthy();
+    expect(invalidCheck.errors.city).toBeTruthy();
+    expect(invalidCheck.errors.workLocation).toBeTruthy();
+
+    const handoffTask = await createTask(poster, {
+      title: 'Make origami gift boxes from home',
+      description: 'Fold 25 pastel gift boxes at home and hand off locally.',
+      category: 'Crafts',
+      date: '2026-12-30',
+      workMode: 'online',
+      hasPhysicalHandoff: true,
+      handoffType: 'deliver',
+      state: 'Rajasthan',
+      city: 'Kota',
+      workLocation: 'Talwandi',
+      exactAddress: 'Plot 19, Vigyan Nagar',
+      pay: 650,
+    });
+
+    expect(handoffTask.workMode).toBe('online');
+    expect(handoffTask.hasPhysicalHandoff).toBe(true);
+    expect(handoffTask.handoffType).toBe('deliver');
+    expect(handoffTask.city).toBe('Kota');
+
+    // Matches both Online only + Pickup / Delivery filter and State/City filter
+    const onlineHandoffMatches = await getOpenTasks(worker, {
+      onlineOnly: true,
+      pickupDeliveryOnly: true,
+    });
+    expect(onlineHandoffMatches.some((t) => t.id === handoffTask.id)).toBe(true);
+    expect(onlineHandoffMatches.every((t) => t.hasPhysicalHandoff)).toBe(true);
+
+    const cityHandoffMatches = await getOpenTasks(worker, {
+      workMode: 'all',
+      state: 'Rajasthan',
+      city: 'Kota',
+      pickupDeliveryOnly: true,
+    });
+    expect(cityHandoffMatches.some((t) => t.id === handoffTask.id)).toBe(true);
+
+    // Exact address stays private from worker before acceptance
+    const beforeAccept = await getTaskById(handoffTask.id, worker);
+    expect(beforeAccept.workLocation).toBe('Talwandi');
+    expect(beforeAccept.exactAddress).toBe('');
+
+    const app = await applyToTask({
+      task: beforeAccept,
+      workerProfile: worker,
+      message: 'I can craft all 25 gift boxes neatly and deliver in Talwandi.',
+    });
+    let workerApps = await getApplicationsForWorker(worker);
+    let currentApp = workerApps.find((a) => a.id === app.id);
+    expect(currentApp.task.exactAddress).toBe('');
+
+    await acceptApplicant({
+      taskId: handoffTask.id,
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+
+    const afterAccept = await getTaskById(handoffTask.id, worker);
+    expect(afterAccept.exactAddress).toBe('Plot 19, Vigyan Nagar');
+    workerApps = await getApplicationsForWorker(worker);
+    currentApp = workerApps.find((a) => a.id === app.id);
+    expect(currentApp.task.exactAddress).toBe('Plot 19, Vigyan Nagar');
+
+    // Editing handoff off while staying online clears location fields cleanly
+    const plainOnlineTask = await createTask(poster, {
+      title: 'Type chemistry notes from home',
+      description: 'Digitize 12 handwritten chemistry pages neatly.',
+      category: 'Tutoring',
+      date: '2026-12-30',
+      workMode: 'online',
+      hasPhysicalHandoff: true,
+      handoffType: 'pickup',
+      state: 'Rajasthan',
+      city: 'Kota',
+      workLocation: 'Talwandi',
+      exactAddress: 'Sector 2',
+      pay: 400,
+    });
+    const updatedPlain = await updateTask(poster, plainOnlineTask.id, {
+      ...plainOnlineTask,
+      hasPhysicalHandoff: false,
+    });
+    expect(updatedPlain.hasPhysicalHandoff).toBe(false);
+    expect(updatedPlain.handoffType).toBe('');
+    expect(updatedPlain.city).toBe('');
+    expect(updatedPlain.exactAddress).toBe('');
+  });
+
+  it('unlocks 1-to-1 Gig Chat only on accepted/completed applications, streams ordered messages, and enforces firestore.rules boundaries', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+    const outsider = SEED_USERS.find(
+      (u) => u.uid !== poster.uid && u.uid !== worker.uid
+    );
+
+    const task = await createTask(poster, {
+      title: 'Sketch illustrated recipe cards',
+      description: 'Create 8 clean illustrated recipe cards in A5 size.',
+      category: 'Design',
+      date: '2026-12-30',
+      workMode: 'online',
+      pay: 800,
+    });
+
+    const app = await applyToTask({
+      task,
+      workerProfile: worker,
+      message: 'Happy to sketch clean cards with ingredient callouts!',
+    });
+
+    // Pending application: chat is locked
+    let streamed = [];
+    const unsub = subscribeApplicationMessages(app.id, (list) => {
+      streamed = list;
+    });
+    expect(streamed).toEqual([]);
+    await expect(
+      sendApplicationMessage({
+        applicationId: app.id,
+        senderUid: poster.uid,
+        text: 'Hello before accept',
+      })
+    ).rejects.toThrow(/accepted/i);
+
+    // Accept applicant -> chat unlocks for poster & accepted worker only
+    await acceptApplicant({
+      taskId: task.id,
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+
+    await expect(
+      sendApplicationMessage({
+        applicationId: app.id,
+        senderUid: worker.uid,
+        text: '   ',
+      })
+    ).rejects.toThrow(/type a message/i);
+
+    await expect(
+      sendApplicationMessage({
+        applicationId: app.id,
+        senderUid: worker.uid,
+        text: 'x'.repeat(1001),
+      })
+    ).rejects.toThrow(/1000/i);
+
+    await expect(
+      sendApplicationMessage({
+        applicationId: app.id,
+        senderUid: outsider.uid,
+        text: 'Can I read or join?',
+      })
+    ).rejects.toThrow(/poster and accepted worker/i);
+
+    await sendApplicationMessage({
+      applicationId: app.id,
+      senderUid: poster.uid,
+      text: '  Hi Ananya! Can we start with 2 sample cards?  ',
+    });
+    await sendApplicationMessage({
+      applicationId: app.id,
+      senderUid: worker.uid,
+      text: 'Yes, sharing the first drafts by 6 PM today.',
+    });
+
+    expect(streamed.length).toBe(2);
+    expect(streamed[0].senderId).toBe(poster.uid);
+    expect(streamed[0].text).toBe('Hi Ananya! Can we start with 2 sample cards?');
+    expect(streamed[1].senderId).toBe(worker.uid);
+    expect(streamed[1].text).toBe('Yes, sharing the first drafts by 6 PM today.');
+
+    // Completed gigs also keep chat accessible
+    await markTaskCompleted(task.id, poster.uid);
+    await sendApplicationMessage({
+      applicationId: app.id,
+      senderUid: poster.uid,
+      text: 'Thanks again for the crisp illustrations!',
+    });
+    expect(streamed.length).toBe(3);
+
+    unsub();
+
+    // Check firestore.rules protections for applications/{appId}/messages/{messageId}
+    const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('match /messages/{messageId}');
+    expect(rules).toContain("getApplication(appId).status in ['accepted', 'completed']");
+    expect(rules).toContain('getApplication(appId).posterId == request.auth.uid');
+    expect(rules).toContain('request.resource.data.senderId == request.auth.uid');
+    expect(rules).toContain('request.resource.data.text.size() <= 1000');
+    expect(rules).toContain('request.resource.data.imageUrl is string');
+    expect(rules).toContain('allow update, delete: if false;');
+    expect(rules).toContain("'new_message'");
+    expect(rules).toContain('request.resource.data.applicationId is string');
+  });
+
+  it('supports image-only & captioned chat messages, creates new_message notifications, and marks chat notifications read', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    const task = await createTask(poster, {
+      title: 'Design neighborhood flyer',
+      description: 'Create a 1-page printable flyer with event timings.',
+      category: 'Design',
+      date: '2026-12-30',
+      workMode: 'online',
+      pay: 600,
+    });
+    const app = await applyToTask({
+      task,
+      workerProfile: worker,
+      message: 'Would love to design this neighborhood flyer.',
+    });
+    await acceptApplicant({
+      taskId: task.id,
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+
+    const workerNotifs = [];
+    const posterNotifs = [];
+    const unsubW = subscribeNotifications(worker.uid, (list) => {
+      workerNotifs.splice(0, workerNotifs.length, ...list);
+    });
+    const unsubP = subscribeNotifications(poster.uid, (list) => {
+      posterNotifs.splice(0, posterNotifs.length, ...list);
+    });
+
+    // Reject non-image file
+    const badFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
+    await expect(
+      sendApplicationMessage({
+        applicationId: app.id,
+        senderUid: poster.uid,
+        imageFile: badFile,
+      })
+    ).rejects.toThrow(/image file/i);
+
+    // Send image-only message -> creates new_message notification with "Sent an image"
+    const imgFile = new File(['fake-png-bytes'], 'sample.png', {
+      type: 'image/png',
+    });
+    const imgMsg = await sendApplicationMessage({
+      applicationId: app.id,
+      senderUid: poster.uid,
+      imageFile: imgFile,
+      taskTitle: task.title,
+      gigId: task.id,
+    });
+    expect(imgMsg.text).toBe('');
+    expect(imgMsg.imageUrl).toContain('data:image/png;base64');
+
+    const imgNotif = workerNotifs.find(
+      (n) => n.type === NOTIFICATION_TYPES.NEW_MESSAGE && n.applicationId === app.id
+    );
+    expect(imgNotif).toBeTruthy();
+    expect(imgNotif.title).toBe('New message on Design neighborhood flyer');
+    expect(imgNotif.message).toBe('Sent an image');
+    expect(imgNotif.read).toBe(false);
+
+    // Opening chat marks unread chat notifications for that applicationId read
+    await markChatNotificationsRead(worker.uid, app.id, workerNotifs);
+    const updatedNotif = workerNotifs.find((n) => n.id === imgNotif.id);
+    expect(updatedNotif.read).toBe(true);
+
+    // Captioned image message from worker notifies poster with text preview
+    const captionedMsg = await sendApplicationMessage({
+      applicationId: app.id,
+      senderUid: worker.uid,
+      text: 'Here is draft v1!',
+      imageFile: imgFile,
+      taskTitle: task.title,
+      gigId: task.id,
+    });
+    expect(captionedMsg.imageUrl).toContain('data:image/png;base64');
+    const posterChatNotif = posterNotifs.find(
+      (n) => n.type === NOTIFICATION_TYPES.NEW_MESSAGE && n.applicationId === app.id
+    );
+    expect(posterChatNotif.message).toBe('Here is draft v1!');
+
+    unsubW();
+    unsubP();
+  });
+
+  it('supports two-way disputes, increments reliability counts, and enforces dispute/stat rules in firestore.rules', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    const beforePosterPaid = Number(poster.paidGigsCount || 0);
+    const beforeWorkerCompleted = Number(worker.completedGigsCount || 0);
+
+    // Open tasks & task detail hydrate posterPaidGigs reliability stats
+    const open = await getOpenTasks(worker);
+    const meeraTask = open.find((t) => t.posterId === poster.uid);
+    expect(meeraTask.posterPaidGigs).toBe(beforePosterPaid);
+
+    const task = await createTask(poster, {
+      title: 'Print-ready festival menu PDF',
+      description: 'Prepare 2-page PDF menu with clear pricing columns.',
+      category: 'Design',
+      date: '2026-12-30',
+      workMode: 'online',
+      pay: 700,
+      paymentMode: 'advance_50',
+    });
+    const app = await applyToTask({
+      task,
+      workerProfile: worker,
+      message: 'Happy to prepare the print-ready festival menu.',
+    });
+
+    // Pending app cannot file a dispute
+    await expect(
+      createDispute({
+        applicationId: app.id,
+        gigId: task.id,
+        reportedByUid: worker.uid,
+        reportedAgainstUid: poster.uid,
+        role: 'worker',
+        reason: "Poster didn't pay",
+      })
+    ).rejects.toThrow(/accepted or completed/i);
+
+    await acceptApplicant({
+      taskId: task.id,
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+
+    // Applicants view includes workerCompletedGigs
+    const appsForPosterBefore = await getApplicationsForTask(task.id, poster);
+    expect(appsForPosterBefore[0].workerCompletedGigs).toBe(beforeWorkerCompleted);
+
+    // Worker submits dispute with screenshot -> visible to BOTH sides
+    const proofFile = new File(['proof-img'], 'upi-chat-proof.png', {
+      type: 'image/png',
+    });
+    const workerDispute = await createDispute({
+      applicationId: app.id,
+      gigId: task.id,
+      reportedByUid: worker.uid,
+      reportedAgainstUid: poster.uid,
+      role: 'worker',
+      reason: "Poster didn't pay",
+      note: 'Completed first draft and sent on chat.',
+      screenshotFile: proofFile,
+    });
+    expect(workerDispute.status).toBe('open');
+    expect(workerDispute.screenshotUrl).toContain('data:image/png;base64');
+
+    const posterDisputes = await getDisputesForUser(poster.uid);
+    expect(posterDisputes.some((d) => d.id === workerDispute.id)).toBe(true);
+
+    const posterAppsAfterDispute = await getApplicationsForTask(task.id, poster);
+    expect(posterAppsAfterDispute[0].hasDispute).toBe(true);
+
+    const workerAppsAfterDispute = await getApplicationsForWorker(worker);
+    const currentWorkerApp = workerAppsAfterDispute.find((a) => a.id === app.id);
+    expect(currentWorkerApp.hasDispute).toBe(true);
+
+    // Poster can also log a dispute from poster side
+    const posterDispute = await createDispute({
+      applicationId: app.id,
+      gigId: task.id,
+      reportedByUid: poster.uid,
+      reportedAgainstUid: worker.uid,
+      role: 'poster',
+      reason: 'Work incomplete / not as agreed',
+      note: 'Missing second page.',
+    });
+    expect(posterDispute.role).toBe('poster');
+
+    // Completing & confirming payment increments reliability counts
+    await markApplicationPaidByPoster({
+      applicationId: app.id,
+      posterUid: poster.uid,
+    });
+    await confirmPaymentReceivedByWorker({
+      applicationId: app.id,
+      workerUid: worker.uid,
+    });
+    await markTaskCompleted(task.id, poster.uid);
+
+    const updatedPoster = await getUserProfile(poster.uid);
+    const updatedWorker = await getUserProfile(worker.uid);
+    expect(updatedPoster.paidGigsCount).toBe(beforePosterPaid + 1);
+    expect(updatedWorker.completedGigsCount).toBe(beforeWorkerCompleted + 1);
+
+    const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('match /disputes/{disputeId}');
+    expect(rules).toContain('resource.data.reportedByUid == request.auth.uid');
+    expect(rules).toContain('resource.data.reportedAgainstUid == request.auth.uid');
+    expect(rules).toContain("request.resource.data.role in ['worker', 'poster']");
+    expect(rules).toContain('completedGigsCount');
+    expect(rules).toContain('paidGigsCount');
+  });
+
+  it('supports Portfolio samples + Niva completed gigs, WhatsApp share links, savedWorkers direct invite, dueDate nudges, and auto-expiring open gigs', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    const poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    const worker = await getUserProfile(workerAuth.uid);
+
+    // 1. Portfolio samples (max 5) + Niva-completed gigs
+    const imgFile = new File(['sample'], 'work.png', { type: 'image/png' });
+    let items = [];
+    for (let i = 1; i <= 5; i += 1) {
+      items = await addPortfolioSample(
+        worker.uid,
+        {
+          title: `Sample ${i}`,
+          caption: `Sample work item ${i}`,
+          imageFile: i === 1 ? imgFile : null,
+        },
+        items
+      );
+    }
+    expect(items.length).toBe(5);
+    expect(items.find((x) => x.title === 'Sample 1').imageUrl).toContain(
+      'data:image/png;base64'
+    );
+    await expect(
+      addPortfolioSample(worker.uid, { title: 'Sample 6' }, items)
+    ).rejects.toThrow(/up to 5/i);
+    items = await removePortfolioSample(worker.uid, items[0].id, items);
+    expect(items.length).toBe(4);
+
+    const completedForWorker = await getCompletedGigsByWorker(worker.uid);
+    expect(completedForWorker.some((t) => t.id === 'task_poster_proofread')).toBe(
+      true
+    );
+
+    // 2. Share link & WhatsApp share string formatting
+    const sampleTask = {
+      id: 'task_share_1',
+      title: 'Design Diwali menu card',
+      pay: 550,
+      workMode: 'offline',
+      city: 'Kota',
+    };
+    expect(
+      formatGigShareMessage(sampleTask, 'https://niva.example/tasks/task_share_1')
+    ).toBe(
+      'Design Diwali menu card — ₹550 · Kota · Apply on Niva: https://niva.example/tasks/task_share_1'
+    );
+    expect(
+      getWhatsAppShareUrl(sampleTask, 'https://niva.example/tasks/task_share_1')
+    ).toContain('https://wa.me/?text=');
+
+    // 3. Rehire / Save Worker + Direct Invite notification
+    const saveRes = await toggleSavedWorker(poster.uid, worker, []);
+    expect(saveRes.savedWorkers.some((w) => w.uid === worker.uid)).toBe(true);
+
+    const workerNotifs = [];
+    const unsubW = subscribeNotifications(worker.uid, (list) => {
+      workerNotifs.splice(0, workerNotifs.length, ...list);
+    });
+
+    const todayDate = new Date();
+    const ymdToday = `${todayDate.getFullYear()}-${String(
+      todayDate.getMonth() + 1
+    ).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`;
+
+    const invitedGig = await createTask(poster, {
+      title: 'Follow-up cupcake sticker pack',
+      description: 'Create 6 pastel round label stickers for weekend boxes.',
+      category: 'Design',
+      date: ymdToday,
+      dueDate: ymdToday,
+      workMode: 'online',
+      pay: 500,
+      invitedWorkerId: worker.uid,
+    });
+    expect(invitedGig.dueDate).toBe(ymdToday);
+
+    const inviteNotif = workerNotifs.find(
+      (n) =>
+        n.type === NOTIFICATION_TYPES.DIRECT_INVITE && n.gigId === invitedGig.id
+    );
+    expect(inviteNotif).toBeTruthy();
+    expect(inviteNotif.title).toBe('Direct invite: Follow-up cupcake sticker pack');
+    expect(inviteNotif.message).toContain('Meera Nair invited you to apply');
+    unsubW();
+
+    // 4. Deadline nudges & Auto-Expiring Open Gigs
+    const refDay = new Date(2026, 11, 27); // Dec 27, 2026
+    expect(getDueDateStatus('2026-12-26', refDay)?.label).toBe('Overdue');
+    expect(getDueDateStatus('2026-12-27', refDay)?.label).toBe('Due today');
+    expect(getDueDateStatus('2026-12-29', refDay)?.label).toBe('Due in 2 days');
+    expect(isTaskExpired({ date: '2026-12-27' }, refDay)).toBe(false);
+    expect(isTaskExpired({ date: '2026-12-26' }, refDay)).toBe(true);
+    expect(
+      isTaskExpired({ date: '2027-01-05', dueDate: '2026-12-26' }, refDay)
+    ).toBe(true);
+
+    const expiredGig = await createTask(poster, {
+      title: 'Old holiday wrapping help',
+      description: 'Gift wrap orders from last week before courier pickup.',
+      category: 'Crafts',
+      date: '2026-12-20',
+      workMode: 'online',
+      pay: 350,
+    });
+    const openBrowse = await getOpenTasks(worker);
+    const invitedIdx = openBrowse.findIndex((t) => t.id === invitedGig.id);
+    const expiredIdx = openBrowse.findIndex((t) => t.id === expiredGig.id);
+    expect(invitedIdx).toBeGreaterThanOrEqual(0);
+    expect(expiredIdx).toBeGreaterThan(invitedIdx);
+
+    await expect(
+      applyToTask({
+        task: expiredGig,
+        workerProfile: worker,
+        message: 'Trying to apply to an expired listing.',
+      })
+    ).rejects.toThrow(/expired/i);
+
+    const posterAll = await getPosterTasks(poster.uid);
+    expect(posterAll.some((t) => t.id === expiredGig.id)).toBe(true);
+
+    const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('portfolioItems');
+    expect(rules).toContain('savedWorkers');
+    expect(rules).toContain("'direct_invite'");
+    expect(rules).toContain('getTask(request.resource.data.gigId).posterId == request.auth.uid');
+  });
+
+  it('enforces auto-hide at 3 reports, auto-restrict at 2+ strikes, 15-day appeal window, /admin restore actions, and rules', async () => {
+    const posterAuth = await loginUser({ email: 'meera@niva.demo', password: 'demo123' });
+    let poster = await getUserProfile(posterAuth.uid);
+    const workerAuth = await loginUser({ email: 'ananya@niva.demo', password: 'demo123' });
+    let worker = await getUserProfile(workerAuth.uid);
+    const otherAuth = await loginUser({ email: 'rohan@niva.demo', password: 'demo123' });
+    const other = await getUserProfile(otherAuth.uid);
+
+    // 1. Gig auto-hides after 3 reports (`status: 'hidden'`, `autoFlagged: true`)
+    const task = await createTask(poster, {
+      title: 'Suspicious prize claim task',
+      description: 'Quick test gig for report threshold guardrail.',
+      category: 'Other',
+      date: '2027-01-06',
+      workMode: 'online',
+      pay: 300,
+    });
+    await createReport({
+      reporterId: worker.uid,
+      reportedUserId: poster.uid,
+      taskId: task.id,
+      reason: 'Misleading pay',
+    });
+    await createReport({
+      reporterId: other.uid,
+      reportedUserId: poster.uid,
+      taskId: task.id,
+      reason: 'Unsafe / inappropriate',
+    });
+    let fetchedTask = await getTaskById(task.id, poster);
+    expect(fetchedTask.status).toBe('open');
+
+    await createReport({
+      reporterId: 'user_worker_aarav',
+      reportedUserId: poster.uid,
+      taskId: task.id,
+      reason: 'Other',
+    });
+    fetchedTask = await getTaskById(task.id, poster);
+    expect(fetchedTask.status).toBe('hidden');
+    expect(fetchedTask.autoFlagged).toBe(true);
+    const browseList = await getOpenTasks(worker);
+    expect(browseList.some((t) => t.id === task.id)).toBe(false);
+
+    // 2. Single report does NOT restrict user; 2+ open disputes / fake-account reports auto-restrict
+    const cleanWorker = await getUserProfile(worker.uid);
+    expect(Boolean(cleanWorker.restricted)).toBe(false);
+
+    await createReport({
+      reporterId: other.uid,
+      reportedUserId: worker.uid,
+      reason: 'Spam / fake',
+    });
+    let afterOneStrike = await getUserProfile(worker.uid);
+    expect(afterOneStrike.strikeCount).toBe(1);
+    expect(Boolean(afterOneStrike.restricted)).toBe(false);
+
+    // Second fake-account strike auto-restricts worker
+    await createReport({
+      reporterId: poster.uid,
+      reportedUserId: worker.uid,
+      reason: 'Spam / fake',
+    });
+    worker = await getUserProfile(worker.uid);
+    expect(worker.strikeCount).toBe(2);
+    expect(worker.restricted).toBe(true);
+    expect(worker.restrictedAt).toBeTruthy();
+
+    // Restricted user blocked from creating tasks or applying
+    await expect(
+      createTask(worker, {
+        title: 'Blocked post test',
+        description: 'Should be rejected when restricted.',
+        category: 'Design',
+        date: '2027-01-06',
+        workMode: 'online',
+        pay: 400,
+      })
+    ).rejects.toThrow(/paused/i);
+    await expect(
+      applyToTask({
+        task: (await getOpenTasks(poster)).find((t) => t.posterId === poster.uid),
+        workerProfile: worker,
+        message: 'Trying to apply while restricted.',
+      })
+    ).rejects.toThrow(/paused/i);
+
+    // 3. 15-day appeal window calculation & expired auto-sync
+    const restrictedMs = new Date(worker.restrictedAt).getTime();
+    const day3Info = getAppealWindowInfo(
+      worker,
+      new Date(restrictedMs + 3 * 24 * 60 * 60 * 1000)
+    );
+    expect(day3Info.daysLeft).toBe(12);
+    expect(day3Info.isExpired).toBe(false);
+
+    const expiredProfile = await syncExpiredAppealStatus(
+      worker,
+      new Date(restrictedMs + 16 * 24 * 60 * 60 * 1000)
+    );
+    expect(expiredProfile.appealStatus).toBe('expired');
+    await expect(
+      submitAppeal({ userProfile: expiredProfile, appealNote: 'Too late appeal' })
+    ).rejects.toThrow(/expired/i);
+
+    // Reset appealStatus back inside 15-day window -> submit proof appeal
+    const freshDb = loadDemoDb();
+    freshDb.users[worker.uid].appealStatus = '';
+    const { saveDemoDb } = await import('../src/services/demoStore');
+    saveDemoDb(freshDb);
+    worker = await getUserProfile(worker.uid);
+
+    const proofImg = new File(['proof'], 'receipt.png', { type: 'image/png' });
+    const appealRes = await submitAppeal({
+      userProfile: worker,
+      appealNote: 'Both clients confirmed work was delivered accurately.',
+      proofFile: proofImg,
+    });
+    expect(appealRes.appeal.status).toBe('pending');
+    expect(appealRes.appeal.appealProofUrl).toContain('data:image/png;base64');
+    expect(appealRes.updatedProfile.appealStatus).toBe('submitted');
+
+    // 4. Admin dashboard actions: restore hidden gig, approve appeal (notifies user), reject & resolve disputes
+    const adminData = await fetchAdminDashboardData();
+    expect(adminData.flaggedGigs.some((g) => g.id === task.id)).toBe(true);
+    expect(adminData.pendingAppeals.some((a) => a.userId === worker.uid)).toBe(
+      true
+    );
+
+    await adminRestoreGig(task.id);
+    const restoredTask = await getTaskById(task.id, poster);
+    expect(restoredTask.status).toBe('open');
+    expect(restoredTask.autoFlagged).toBe(false);
+
+    const workerNotifs = [];
+    const unsub = subscribeNotifications(worker.uid, (list) => {
+      workerNotifs.splice(0, workerNotifs.length, ...list);
+    });
+    await adminApproveAppeal({
+      appealId: appealRes.appeal.id,
+      targetUserId: worker.uid,
+      adminUid: poster.uid,
+    });
+    const restoredWorker = await getUserProfile(worker.uid);
+    expect(restoredWorker.restricted).toBe(false);
+    expect(restoredWorker.appealStatus).toBe('approved');
+    expect(
+      workerNotifs.some((n) => n.message === 'Your account has been restored')
+    ).toBe(true);
+    unsub();
+
+    // Test reject appeal flow & dispute resolution
+    await recordStrikeAndCheckAutoRestrictCheck(other.uid, poster.uid, task.id);
+    await adminRejectAppeal({ targetUserId: poster.uid, adminNote: 'Unverified proof' });
+    const rejectedPoster = await getUserProfile(poster.uid);
+    expect(rejectedPoster.appealStatus).toBe('rejected');
+
+    // Rules verification
+    const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('function isAdmin()');
+    expect(rules).toContain('function isNotRestricted()');
+    expect(rules).toContain('match /appeals/{appealId}');
+    expect(rules).toContain("request.resource.data.autoFlagged == true");
+    expect(rules).toContain("'account_restored'");
+    expect(rules).toContain('allow update: if isAdmin();');
+  });
+
+  it('includes valid PWA manifest, icons, iOS/theme meta tags, and Firebase-safe service worker', () => {
+    const manifestRaw = fs.readFileSync(
+      path.resolve('public/manifest.webmanifest'),
+      'utf8'
+    );
+    const manifest = JSON.parse(manifestRaw);
+    expect(manifest.name).toBe('Niva');
+    expect(manifest.short_name).toBe('Niva');
+    expect(manifest.description).toBe('Work that fits your life');
+    expect(manifest.start_url).toBe('/');
+    expect(manifest.display).toBe('standalone');
+    expect(manifest.background_color).toBe('#E6DCCF');
+    expect(manifest.theme_color).toBe('#4F6D4B');
+
+    const iconPaths = (manifest.icons || []).map((i) => i.src);
+    expect(iconPaths).toContain('/icon-192.png');
+    expect(iconPaths).toContain('/icon-512.png');
+    expect(fs.existsSync(path.resolve('public/icon-192.png'))).toBe(true);
+    expect(fs.existsSync(path.resolve('public/icon-512.png'))).toBe(true);
+    expect(fs.existsSync(path.resolve('public/apple-touch-icon.png'))).toBe(true);
+    expect(fs.existsSync(path.resolve('public/icon.svg'))).toBe(true);
+
+    const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+    expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
+    expect(html).toContain('name="theme-color" content="#4F6D4B"');
+    expect(html).toContain('name="apple-mobile-web-app-capable" content="yes"');
+    expect(html).toContain('name="apple-mobile-web-app-title" content="Niva"');
+    expect(html).toContain('rel="apple-touch-icon"');
+
+    const sw = fs.readFileSync(path.resolve('public/sw.js'), 'utf8');
+    expect(sw).toContain('url.origin !== self.location.origin');
+    expect(sw).toContain('shouldBypass');
+    expect(sw).toContain("request.method !== 'GET'");
+
+    const mainSrc = fs.readFileSync(path.resolve('src/main.jsx'), 'utf8');
+    expect(mainSrc).toContain("navigator.serviceWorker.register('/sw.js')");
+
+    const serverSrc = fs.readFileSync(
+      path.resolve('scripts/serveDist.mjs'),
+      'utf8'
+    );
+    expect(serverSrc).toContain("'.webmanifest': 'application/manifest+json; charset=utf-8'");
+  });
 });
+
+async function recordStrikeAndCheckAutoRestrictCheck(reporterUid, targetUid, gigId) {
+  const { recordStrikeAndCheckAutoRestrict } = await import(
+    '../src/services/safetyService'
+  );
+  await recordStrikeAndCheckAutoRestrict(targetUid);
+  await recordStrikeAndCheckAutoRestrict(targetUid);
+  const d = await createDispute({
+    applicationId: 'task_poster_proofread_user_worker_ananya',
+    gigId,
+    reportedByUid: reporterUid,
+    reportedAgainstUid: targetUid,
+    role: 'poster',
+    reason: 'Other',
+    note: 'Admin resolve test',
+  });
+  await adminResolveDispute({ disputeId: d.id, adminNote: 'Handled cleanly' });
+  const after = await fetchAdminDashboardData();
+  expect(after.resolvedDisputes.some((x) => x.id === d.id)).toBe(true);
+}

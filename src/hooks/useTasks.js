@@ -9,12 +9,18 @@ export function useTasks({ mode = 'browse', profile = null, filters = {}, savedG
   const {
     search = '',
     category = 'All',
+    selectedCategories = [],
+    selectedDates = [],
+    weekendOnly = false,
+    pickupDeliveryOnly = false,
     workMode = 'all',
     onlineOnly = false,
     savedOnly = false,
     urgentToday = false,
     priceBand = 'all',
     noExperienceOnly = false,
+    urgency = '',
+    experienceFilter = '',
     state = 'All',
     city = 'All',
     minPay = '',
@@ -23,6 +29,10 @@ export function useTasks({ mode = 'browse', profile = null, filters = {}, savedG
   } = filters;
 
   const savedKey = savedOnly ? savedGigIds.join(',') : '';
+  const categoriesKey = Array.isArray(selectedCategories)
+    ? selectedCategories.join('|')
+    : '';
+  const datesKey = Array.isArray(selectedDates) ? selectedDates.join('|') : '';
 
   const fetchTasks = useCallback(async () => {
     if (!profile) {
@@ -40,6 +50,10 @@ export function useTasks({ mode = 'browse', profile = null, filters = {}, savedG
           : await getOpenTasks(profile, {
               search,
               category,
+              selectedCategories,
+              selectedDates,
+              weekendOnly,
+              pickupDeliveryOnly,
               workMode: onlineOnly ? 'online' : workMode,
               onlineOnly,
               savedOnly,
@@ -47,6 +61,8 @@ export function useTasks({ mode = 'browse', profile = null, filters = {}, savedG
               urgentToday,
               priceBand,
               noExperienceOnly,
+              urgency,
+              experienceFilter,
               state,
               city,
               minPay,
@@ -64,6 +80,10 @@ export function useTasks({ mode = 'browse', profile = null, filters = {}, savedG
     profile,
     search,
     category,
+    categoriesKey,
+    datesKey,
+    weekendOnly,
+    pickupDeliveryOnly,
     workMode,
     onlineOnly,
     savedOnly,
@@ -71,6 +91,8 @@ export function useTasks({ mode = 'browse', profile = null, filters = {}, savedG
     urgentToday,
     priceBand,
     noExperienceOnly,
+    urgency,
+    experienceFilter,
     state,
     city,
     minPay,

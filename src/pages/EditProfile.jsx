@@ -10,7 +10,12 @@ import { Card } from '../components/ui/Card';
 import { Input } from '../components/ui/Input';
 import { SkillChips } from '../components/ui/SkillChips';
 import { useAuth } from '../context/AuthContext';
-import { updateUserProfile, uploadAvatar } from '../services/userService';
+import {
+  getPrivateUpiId,
+  savePrivateUpiId,
+  updateUserProfile,
+  uploadAvatar,
+} from '../services/userService';
 import { CITIES, MAX_BIO_LENGTH, WORK_MODES } from '../utils/constants';
 import { validateProfileForm } from '../utils/validators';
 
@@ -24,6 +29,7 @@ export function EditProfile() {
   const [workMode, setWorkMode] = useState('both');
   const [skills, setSkills] = useState([]);
   const [photoURL, setPhotoURL] = useState('');
+  const [upiId, setUpiId] = useState('');
 
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
@@ -32,6 +38,7 @@ export function EditProfile() {
   const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
+    let active = true;
     if (profile) {
       setName(profile.name || '');
       setCity(profile.city || '');
@@ -40,7 +47,17 @@ export function EditProfile() {
       setSkills(Array.isArray(profile.skills) ? profile.skills : []);
       setPhotoURL(profile.photoURL || '');
     }
-  }, [profile]);
+    if (user?.uid) {
+      getPrivateUpiId(user.uid)
+        .then((saved) => {
+          if (active) setUpiId(saved);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, [profile, user?.uid]);
 
   async function handlePhotoSelect(file) {
     setUploading(true);
@@ -62,7 +79,7 @@ export function EditProfile() {
     setStatusMsg('');
     setErrorMsg('');
 
-    const check = validateProfileForm({ name, bio });
+    const check = validateProfileForm({ name, bio, upiId });
     setErrors(check.errors);
     if (!check.valid) return;
 
@@ -75,6 +92,7 @@ export function EditProfile() {
         workMode,
         skills,
       });
+      await savePrivateUpiId(user.uid, upiId);
       await refreshProfile();
       navigate(`/profile/${user.uid}`);
     } catch (err) {
@@ -168,6 +186,16 @@ export function EditProfile() {
               <span className="niva-label">Skills</span>
               <SkillChips value={skills} onChange={setSkills} />
             </div>
+
+            <Input
+              id="edit-upi-id"
+              label="UPI ID (optional, private)"
+              placeholder="e.g. name@upi or phone@ybl"
+              hint="Used so posters can pay you directly via UPI. Revealed only to posters who accept your application."
+              value={upiId}
+              error={errors.upiId}
+              onChange={(e) => setUpiId(e.target.value)}
+            />
 
             <div className="notice notice--info row-between" style={{ flexWrap: 'wrap' }}>
               <div className="row-wrap">

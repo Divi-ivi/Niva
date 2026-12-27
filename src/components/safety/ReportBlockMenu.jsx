@@ -10,6 +10,7 @@ export function ReportBlockMenu({
   targetUserId,
   targetName = 'this user',
   taskId = null,
+  compactReportOnly = false,
   onBlocked,
 }) {
   const { user, refreshProfile } = useAuth();
@@ -63,50 +64,67 @@ export function ReportBlockMenu({
 
   return (
     <div className="stack-sm">
-      <div className="report-menu">
+      {compactReportOnly ? (
         <button
           type="button"
-          className="niva-btn niva-btn--ghost niva-btn--sm"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-label="Report or block options"
-          onClick={() => setMenuOpen((prev) => !prev)}
+          className="task-card__bookmark task-card__report"
+          aria-label="Report gig"
+          title="Report gig"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setFeedback('');
+            setMode('report');
+          }}
         >
-          <MoreVertical size={20} strokeWidth={2} />
-          <span className="text-small">Report / Block</span>
+          <Flag size={16} strokeWidth={2} color="#635E57" />
         </button>
+      ) : (
+        <div className="report-menu">
+          <button
+            type="button"
+            className="niva-btn niva-btn--ghost niva-btn--sm"
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            aria-label="Report or block options"
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <MoreVertical size={20} strokeWidth={2} />
+            <span className="text-small">Report / Block</span>
+          </button>
 
-        {menuOpen && (
-          <div className="report-menu__dropdown" role="menu">
-            <button
-              type="button"
-              role="menuitem"
-              className="report-menu__item"
-              onClick={() => {
-                setMenuOpen(false);
-                setFeedback('');
-                setMode('report');
-              }}
-            >
-              <Flag size={20} strokeWidth={2} />
-              <span>Report {targetName}</span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="report-menu__item"
-              onClick={() => {
-                setMenuOpen(false);
-                setFeedback('');
-                setMode('block');
-              }}
-            >
-              <Ban size={20} strokeWidth={2} />
-              <span>Block {targetName}</span>
-            </button>
-          </div>
-        )}
-      </div>
+          {menuOpen && (
+            <div className="report-menu__dropdown" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="report-menu__item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setFeedback('');
+                  setMode('report');
+                }}
+              >
+                <Flag size={20} strokeWidth={2} />
+                <span>Report {taskId ? 'gig' : targetName}</span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="report-menu__item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setFeedback('');
+                  setMode('block');
+                }}
+              >
+                <Ban size={20} strokeWidth={2} />
+                <span>Block {targetName}</span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {feedback && (
         <div className="notice notice--success" role="status">
@@ -115,10 +133,16 @@ export function ReportBlockMenu({
       )}
 
       {mode === 'report' && (
-        <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Report user">
+        <div
+          className="drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={taskId ? 'Report gig' : 'Report user'}
+          onClick={(e) => e.stopPropagation()}
+        >
           <form className="drawer-panel stack-md" onSubmit={handleSubmitReport}>
             <div className="row-between">
-              <h3>Report {targetName}</h3>
+              <h3>{taskId ? 'Report gig' : `Report ${targetName}`}</h3>
               <button
                 type="button"
                 className="niva-btn niva-btn--ghost niva-btn--sm"

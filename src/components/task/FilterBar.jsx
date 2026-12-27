@@ -1,27 +1,16 @@
 import { Search, SlidersHorizontal } from 'lucide-react';
-import { PRICE_BANDS } from '../../utils/constants';
 import { Button } from '../ui/Button';
-import { QuickFilterPills } from './QuickFilterPills';
 
 export function FilterBar({
   search,
   onSearchChange,
   onlineOnly = false,
   onToggleOnlineOnly,
-  urgentToday = false,
-  onToggleUrgentToday,
-  priceBand = PRICE_BANDS.ALL,
-  onTogglePriceBand,
-  noExperienceOnly = false,
-  onToggleNoExperienceOnly,
-  resultCount = 0,
-  loading = false,
   onOpenDrawer,
   activeDrawerCount = 0,
 }) {
   return (
     <div className="filter-bar">
-      {/* Row 1: Single compact top row — Search + 3D "Online only" switch + Filters button */}
       <div className="filter-bar__search-row">
         <div className="filter-bar__search-wrap">
           <Search
@@ -72,26 +61,6 @@ export function FilterBar({
             </span>
           </Button>
         </div>
-      </div>
-
-      {/* Row 2: Clean minimal quick-filter chips + count (Categories & Sort moved into Filters drawer) */}
-      <div className="filter-bar__quick-row">
-        <QuickFilterPills
-          urgentToday={urgentToday}
-          onToggleUrgentToday={onToggleUrgentToday}
-          priceBand={priceBand}
-          onTogglePriceBand={onTogglePriceBand}
-          noExperienceOnly={noExperienceOnly}
-          onToggleNoExperienceOnly={onToggleNoExperienceOnly}
-          role="toolbar"
-          ariaLabel="Quick filters"
-        />
-
-        <span className="text-small text-muted filter-bar__count">
-          {loading
-            ? 'Updating gigs…'
-            : `${resultCount} ${resultCount === 1 ? 'gig' : 'gigs'}`}
-        </span>
       </div>
     </div>
   );

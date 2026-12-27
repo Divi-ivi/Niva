@@ -13,6 +13,7 @@ const MIME_TYPES = {
   '.js': 'application/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
@@ -47,9 +48,18 @@ const server = http.createServer((req, res) => {
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, {
+  const baseName = path.basename(filePath).toLowerCase();
+  const headers = {
     'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
-  });
+  };
+  if (
+    ext === '.html' ||
+    ext === '.webmanifest' ||
+    baseName === 'sw.js'
+  ) {
+    headers['Cache-Control'] = 'no-cache';
+  }
+  res.writeHead(200, headers);
   fs.createReadStream(filePath).pipe(res);
 });
 

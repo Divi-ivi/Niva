@@ -68,7 +68,10 @@ export function formatLocationLabel(city, state) {
 export function formatStatusLabel(status) {
   const map = {
     open: 'Open',
-    assigned: 'Assigned',
+    paused: 'Paused',
+    closed: 'Closed',
+    hidden: 'Hidden',
+    assigned: 'Accepted · In progress',
     completed: 'Completed',
     cancelled: 'Cancelled',
     pending: 'Pending',
@@ -76,9 +79,36 @@ export function formatStatusLabel(status) {
     rejected: 'Rejected',
     withdrawn: 'Withdrawn',
     unpaid: 'Unpaid',
+    paid_by_poster: 'Paid by poster',
+    confirmed_received: 'Paid ✓',
     simulated_paid: 'Paid (simulated)',
   };
   return map[status] || status;
+}
+
+export function formatPaymentModeLabel(paymentMode) {
+  const map = {
+    upi_after_completion: 'UPI after completion',
+    cash: 'Cash',
+    advance_50: '50% advance',
+  };
+  return map[paymentMode] || 'UPI after completion';
+}
+
+export function formatHandoffBadgeLabel(handoffType) {
+  if (handoffType === 'pickup') return 'Pickup';
+  if (handoffType === 'deliver') return 'Delivery';
+  return 'Pickup / Delivery';
+}
+
+export function formatHandoffDescription(handoffType) {
+  if (handoffType === 'pickup') {
+    return 'Poster picks up the finished item from the helper.';
+  }
+  if (handoffType === 'deliver') {
+    return 'Helper delivers the finished item to the poster.';
+  }
+  return 'Either poster pickup or worker delivery can be arranged.';
 }
 
 export function formatFileSize(bytes) {
@@ -92,4 +122,21 @@ export function formatRiskLabel(riskLevel) {
   if (riskLevel === 'non_harm') return 'Safe 12+ · Guidance';
   if (riskLevel === 'possibly_harmful') return '15+ · Guidance';
   return '18+ only';
+}
+
+export function formatRelativeTime(value, referenceDate = new Date()) {
+  const date = toJsDate(value);
+  if (!date) return '';
+  const diffSec = Math.max(
+    0,
+    Math.floor((referenceDate.getTime() - date.getTime()) / 1000)
+  );
+  if (diffSec < 60) return 'Just now';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d ago`;
+  return formatDate(date);
 }

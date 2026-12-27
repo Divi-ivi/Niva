@@ -11,6 +11,7 @@ const AUTH_KEY = 'niva_demo_current_uid_v1';
 const SEED_VERSION = 2;
 
 const listeners = new Set();
+const dbListeners = new Set();
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
@@ -46,9 +47,25 @@ function buildInitialDb() {
     seedVersion: SEED_VERSION,
     users,
     tasks,
+    taskPrivateLocations: {
+      task_bakery_poster: {
+        exactAddress: 'Shop 14, Ground Floor, 12th Main Road, Indiranagar',
+        posterId: 'user_poster_meera',
+      },
+      task_cat_sit: {
+        exactAddress: 'Flat 302, Greenview Enclave, 6th Block, Koramangala',
+        posterId: 'user_poster_meera',
+      },
+    },
     applications,
     reviews,
     reports: {},
+    disputes: {},
+    appeals: {},
+    notifications: {},
+    applicationMessages: {},
+    userPrivatePayouts: {},
+    applicationPrivatePayouts: {},
     credentials,
   };
 }
@@ -58,9 +75,18 @@ function mergeSeedIntoDb(existingDb) {
     seedVersion: SEED_VERSION,
     users: { ...(existingDb.users || {}) },
     tasks: { ...(existingDb.tasks || {}) },
+    taskPrivateLocations: { ...(existingDb.taskPrivateLocations || {}) },
     applications: { ...(existingDb.applications || {}) },
     reviews: { ...(existingDb.reviews || {}) },
     reports: { ...(existingDb.reports || {}) },
+    disputes: { ...(existingDb.disputes || {}) },
+    appeals: { ...(existingDb.appeals || {}) },
+    notifications: { ...(existingDb.notifications || {}) },
+    applicationMessages: { ...(existingDb.applicationMessages || {}) },
+    userPrivatePayouts: { ...(existingDb.userPrivatePayouts || {}) },
+    applicationPrivatePayouts: {
+      ...(existingDb.applicationPrivatePayouts || {}),
+    },
     credentials: { ...(existingDb.credentials || {}) },
   };
 
@@ -74,6 +100,14 @@ function mergeSeedIntoDb(existingDb) {
         db.users[u.uid]?.phoneVerified !== undefined
           ? db.users[u.uid].phoneVerified
           : u.phoneVerified,
+      paidGigsCount:
+        db.users[u.uid]?.paidGigsCount !== undefined
+          ? db.users[u.uid].paidGigsCount
+          : u.paidGigsCount || 0,
+      completedGigsCount:
+        db.users[u.uid]?.completedGigsCount !== undefined
+          ? db.users[u.uid].completedGigsCount
+          : u.completedGigsCount || 0,
     };
     db.credentials[u.email.toLowerCase()] = { uid: u.uid, password: 'demo123' };
   });
@@ -139,6 +173,18 @@ export function saveDemoDb(db) {
   } catch {
     // Ignore storage quota errors in restricted environments
   }
+  dbListeners.forEach((cb) => {
+    try {
+      cb(db);
+    } catch {
+      // ignore subscriber callback error
+    }
+  });
+}
+
+export function subscribeDemoDb(cb) {
+  dbListeners.add(cb);
+  return () => dbListeners.delete(cb);
 }
 
 export function resetDemoDb() {
@@ -148,6 +194,7 @@ export function resetDemoDb() {
   localStorage.removeItem(AUTH_KEY);
   try {
     sessionStorage.removeItem('niva_browse_filters_v1');
+    sessionStorage.removeItem('niva_browse_filters_v2');
   } catch {
     // ignore storage errors in non-browser envs
   }

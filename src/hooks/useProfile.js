@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getReviewsForUser } from '../services/reviewService';
+import { getCompletedGigsByWorker } from '../services/taskService';
 import {
   ensureFirestoreUserProfile,
   getUserProfile,
@@ -11,6 +12,7 @@ export function useProfile(
 ) {
   const [profile, setProfile] = useState(null);
   const [reviews, setReviews] = useState([]);
+  const [completedGigs, setCompletedGigs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -26,6 +28,7 @@ export function useProfile(
     if (!userId) {
       setProfile(null);
       setReviews([]);
+      setCompletedGigs([]);
       setLoading(false);
       return;
     }
@@ -42,14 +45,19 @@ export function useProfile(
       }
 
       let reviewDocs = [];
+      let completedDocs = [];
       try {
-        reviewDocs = await getReviewsForUser(userId);
+        [reviewDocs, completedDocs] = await Promise.all([
+          getReviewsForUser(userId),
+          getCompletedGigsByWorker(userId),
+        ]);
       } catch (reviewErr) {
-        console.error('[Profile] Failed to load reviews:', reviewErr);
+        console.error('[Profile] Failed to load profile activity:', reviewErr);
       }
 
       setProfile(userDoc);
       setReviews(reviewDocs);
+      setCompletedGigs(completedDocs);
     } catch (err) {
       console.error('[Profile] Failed to load profile:', err);
       setError(err?.message || 'Could not load profile.');
@@ -62,5 +70,12 @@ export function useProfile(
     fetchProfile();
   }, [fetchProfile]);
 
-  return { profile, reviews, loading, error, refresh: fetchProfile };
+  return {
+    profile,
+    reviews,
+    completedGigs,
+    loading,
+    error,
+    refresh: fetchProfile,
+  };
 }

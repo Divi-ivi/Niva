@@ -1,7 +1,9 @@
 import { LogOut, Shield } from 'lucide-react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { isAdminUser } from '../../utils/admin';
 import { Logo } from '../ui/Logo';
+import { NotificationBell } from './NotificationBell';
 
 export function TopNav() {
   const { user, logout } = useAuth();
@@ -51,7 +53,7 @@ export function TopNav() {
             </nav>
           </>
         ) : (
-          <>
+          <div className="top-nav__right">
             <nav className="top-nav__links top-nav__desktop-only" aria-label="App navigation">
               {isVerifiedUser ? (
                 <>
@@ -70,6 +72,11 @@ export function TopNav() {
                   <NavLink to={`/profile/${user.uid}`} className={navClass}>
                     Profile
                   </NavLink>
+                  {isAdminUser(user) && (
+                    <NavLink to="/admin" className={navClass}>
+                      Admin
+                    </NavLink>
+                  )}
                 </>
               ) : (
                 <NavLink to="/verify-email" className={navClass}>
@@ -90,6 +97,8 @@ export function TopNav() {
               </button>
             </nav>
 
+            {isVerifiedUser && <NotificationBell />}
+
             <div className="top-nav__mobile-guest">
               <Link to="/safety" className="top-nav__link" aria-label="Safety guide">
                 <Shield size={20} strokeWidth={2} />
@@ -104,7 +113,7 @@ export function TopNav() {
                 <LogOut size={20} strokeWidth={2} />
               </button>
             </div>
-          </>
+          </div>
         )}
       </div>
     </header>

@@ -2,16 +2,12 @@ import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
-import { Avatar } from '../components/people/Avatar';
 import { RatingStars } from '../components/people/RatingStars';
-import { Button } from '../components/ui/Button';
+import { ReviewComposer } from '../components/people/ReviewModal';
 import { Card } from '../components/ui/Card';
-import { Input } from '../components/ui/Input';
+import { Chip } from '../components/ui/Chip';
 import { useAuth } from '../context/AuthContext';
-import {
-  getReviewByTaskAndReviewer,
-  submitReview,
-} from '../services/reviewService';
+import { getReviewByTaskAndReviewer } from '../services/reviewService';
 import { getTaskById } from '../services/taskService';
 import { getUserProfile } from '../services/userService';
 import { TASK_STATUSES } from '../utils/constants';
@@ -25,10 +21,6 @@ export function ReviewForm() {
   const [reviewee, setReviewee] = useState(null);
   const [existing, setExisting] = useState(null);
   const [loading, setLoading] = useState(true);
-
-  const [rating, setRating] = useState(5);
-  const [comment, setComment] = useState('');
-  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -66,25 +58,6 @@ export function ReviewForm() {
   const isTaskPoster = Boolean(task && user && task.posterId === user.uid);
   const backPath = isTaskPoster ? '/my-tasks' : '/my-applications';
 
-  async function handleSubmit(e) {
-    e.preventDefault();
-    setError('');
-    setSubmitting(true);
-    try {
-      await submitReview({
-        taskId,
-        reviewerProfile: profile,
-        rating,
-        comment,
-      });
-      navigate(backPath);
-    } catch (err) {
-      setError(err.message || 'Could not submit review.');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
   const eligible =
     task &&
     task.status === TASK_STATUSES.COMPLETED &&
@@ -104,6 +77,8 @@ export function ReviewForm() {
           <Card large>
             <p className="text-muted">Loading review form…</p>
           </Card>
+        ) : error ? (
+          <div className="notice notice--error">{error}</div>
         ) : !eligible ? (
           <Card large className="stack-md">
             <h2>Review unavailable</h2>
@@ -122,57 +97,33 @@ export function ReviewForm() {
               You rated {reviewee?.name || 'this member'} for “{task.title}”.
             </p>
             <RatingStars value={existing.rating} count={1} />
+            {existing.tags?.length > 0 && (
+              <div className="row-wrap">
+                {existing.tags.map((t) => (
+                  <Chip key={t} isStatic>
+                    {t}
+                  </Chip>
+                ))}
+              </div>
+            )}
             {existing.comment && <p>“{existing.comment}”</p>}
             <Link to={backPath} className="niva-btn niva-btn--primary">
               Done
             </Link>
           </Card>
         ) : (
-          <Card large>
-            <form className="stack-md" onSubmit={handleSubmit}>
-              <h1>How was it?</h1>
+          <Card large className="stack-md">
+            <div className="stack-sm" style={{ gap: '4px' }}>
+              <h1>Leave a review</h1>
               <p className="text-muted">Gig: {task.title}</p>
-
-              {reviewee && (
-                <div
-                  className="row-wrap"
-                  style={{
-                    background: 'var(--bg-oat)',
-                    padding: '12px',
-                    borderRadius: 'var(--r-inner)',
-                  }}
-                >
-                  <Avatar src={reviewee.photoURL} name={reviewee.name} size={40} />
-                  <div className="stack-sm" style={{ gap: '2px' }}>
-                    <strong>{reviewee.name}</strong>
-                    <span className="text-muted">
-                      {isTaskPoster ? 'Worker on this gig' : 'Poster on this gig'}
-                    </span>
-                  </div>
-                </div>
-              )}
-
-              <div className="niva-field">
-                <span className="niva-label">Tap a star rating</span>
-                <RatingStars interactive value={rating} onChange={setRating} />
-              </div>
-
-              <Input
-                id="review-comment"
-                as="textarea"
-                label="Comment (optional)"
-                placeholder="Share what went well—communication, punctuality, quality…"
-                maxLength={500}
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-              />
-
-              {error && <div className="notice notice--error">{error}</div>}
-
-              <Button type="submit" variant="primary" fullWidth loading={submitting}>
-                Submit
-              </Button>
-            </form>
+            </div>
+            <ReviewComposer
+              task={task}
+              reviewee={reviewee}
+              reviewerProfile={profile}
+              isTaskPoster={isTaskPoster}
+              onSubmitted={() => navigate(backPath)}
+            />
           </Card>
         )}
       </div>

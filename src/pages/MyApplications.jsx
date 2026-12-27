@@ -1,7 +1,11 @@
-import { Bookmark, MapPin, Star } from 'lucide-react';
+import { Bookmark, MapPin, MessageSquare, ShieldAlert, Star } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
+import { ReviewModal } from '../components/people/ReviewModal';
+import { DirectUpiPaymentBox } from '../components/task/DirectUpiPaymentBox';
+import { GigChatDrawer } from '../components/task/GigChatDrawer';
+import { GigProgressTracker } from '../components/task/GigProgressTracker';
 import { AttachmentList } from '../components/ui/AttachmentField';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
@@ -10,11 +14,19 @@ import { Chip } from '../components/ui/Chip';
 import { EmptyState } from '../components/ui/EmptyState';
 import { useAuth } from '../context/AuthContext';
 import { useApplications } from '../hooks/useApplications';
-import { applyToTask, withdrawApplication } from '../services/applicationService';
+import {
+  applyToTask,
+  confirmPaymentReceivedByWorker,
+  markWorkDoneByWorker,
+  withdrawApplication,
+} from '../services/applicationService';
+import { canAccessApplicationChat } from '../services/chatService';
 import { getReviewByTaskAndReviewer } from '../services/reviewService';
 import { getTasksByIds } from '../services/taskService';
+import { getUserProfile, savePrivateUpiId } from '../services/userService';
 import {
   APPLICATION_STATUSES,
+  PAYMENT_STATUSES,
   RISK_LEVELS,
   TASK_STATUSES,
 } from '../utils/constants';
@@ -27,15 +39,24 @@ import {
   formatStatusLabel,
 } from '../utils/format';
 import {
+  getDueDateStatus,
   getTaskRiskLevel,
   getTaskWorkMode,
   getUserAgeTier,
+  isTaskExpired,
   needsTaskGuidance,
   requiresLocationForWorkMode,
 } from '../utils/validators';
 
 export function MyApplications() {
-  const { user, profile, savedGigIds, toggleSaveGig } = useAuth();
+  const {
+    user,
+    profile,
+    savedGigIds,
+    notifications,
+    unreadChatAppIds,
+    toggleSaveGig,
+  } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = searchParams.get('tab') === 'saved' ? 'saved' : 'applied';
   const [activeTab, setActiveTab] = useState(initialTab);
@@ -55,6 +76,9 @@ export function MyApplications() {
   const [guidancePromptTaskId, setGuidancePromptTaskId] = useState('');
   const [guidanceChecked, setGuidanceChecked] = useState(false);
   const [reviewedMap, setReviewedMap] = useState({});
+  const [reviewTask, setReviewTask] = useState(null);
+  const [reviewPoster, setReviewPoster] = useState(null);
+  const [chatApp, setChatApp] = useState(null);
 
   const ageTier = getUserAgeTier(profile);
 
@@ -64,6 +88,19 @@ export function MyApplications() {
       setActiveTab(queryTab);
     }
   }, [searchParams]);
+
+  const chatParam = searchParams.get('chat') || '';
+  useEffect(() => {
+    if (!chatParam || applications.length === 0) return;
+    const match = applications.find((a) => a.id === chatParam);
+    if (match && canAccessApplicationChat(match)) {
+      setActiveTab('applied');
+      setChatApp(match);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('chat');
+      setSearchParams(nextParams, { replace: true });
+    }
+  }, [chatParam, applications, searchParams, setSearchParams]);
 
   function handleTabChange(nextTab) {
     setActiveTab(nextTab);
@@ -170,6 +207,49 @@ export function MyApplications() {
     }
   }
 
+  async function openReviewModal(task) {
+    setReviewTask(task);
+    setReviewPoster(null);
+    if (task?.posterId) {
+      const poster = await getUserProfile(task.posterId).catch(() => null);
+      setReviewPoster(poster);
+    }
+  }
+
+  async function handleMarkWorkDone(app) {
+    setBusyId(app.id);
+    setActionError('');
+    try {
+      await markWorkDoneByWorker({ applicationId: app.id, workerProfile: profile });
+      await refresh();
+    } catch (err) {
+      setActionError(err.message || 'Could not mark work completed.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
+  async function handleSaveWorkerUpi(newUpiId) {
+    await savePrivateUpiId(user.uid, newUpiId);
+    await refresh();
+  }
+
+  async function handleConfirmReceived(app) {
+    setBusyId(app.id);
+    setActionError('');
+    try {
+      await confirmPaymentReceivedByWorker({
+        applicationId: app.id,
+        workerUid: user.uid,
+      });
+      await refresh();
+    } catch (err) {
+      setActionError(err.message || 'Could not confirm payment received.');
+    } finally {
+      setBusyId('');
+    }
+  }
+
   return (
     <PageShell>
       <div className="stack-lg">
@@ -221,8 +301,13 @@ export function MyApplications() {
               {applications.map((app) => {
                 const task = app.task;
                 const isCompleted = task?.status === TASK_STATUSES.COMPLETED;
+                const canChat = ['accepted', 'completed'].includes(app.status);
                 const canReview =
                   app.status === APPLICATION_STATUSES.ACCEPTED && isCompleted;
+                const dueNudge =
+                  canChat && !isCompleted && task?.dueDate
+                    ? getDueDateStatus(task.dueDate)
+                    : null;
 
                 return (
                   <Card key={app.id} className="stack-md">
@@ -231,11 +316,21 @@ export function MyApplications() {
                         <Badge variant={app.status}>
                           {formatStatusLabel(app.status)}
                         </Badge>
+                        {dueNudge && (
+                          <Badge variant={dueNudge.badgeVariant}>
+                            {dueNudge.label}
+                          </Badge>
+                        )}
                         {isCompleted && (
                           <Badge variant="completed">Gig completed</Badge>
                         )}
-                        {task?.paymentStatus === 'simulated_paid' && (
-                          <Badge variant="completed">Paid (simulated)</Badge>
+                        {(app.paymentStatus === PAYMENT_STATUSES.CONFIRMED_RECEIVED ||
+                          task?.paymentStatus === PAYMENT_STATUSES.CONFIRMED_RECEIVED ||
+                          task?.paymentStatus === PAYMENT_STATUSES.SIMULATED_PAID) && (
+                          <Badge variant="confirmed">Paid ✓</Badge>
+                        )}
+                        {app.hasDispute && (
+                          <Badge variant="dispute">Issue reported — under review</Badge>
                         )}
                       </div>
 
@@ -257,7 +352,44 @@ export function MyApplications() {
                           By {task.posterName} · {formatDate(task.date)}
                         </span>
                       )}
+                      {task &&
+                        requiresLocationForWorkMode(getTaskWorkMode(task)) && (
+                          <span className="text-small text-muted">
+                            {app.status === APPLICATION_STATUSES.ACCEPTED &&
+                            task.exactAddress
+                              ? `Exact address: ${task.exactAddress}`
+                              : `${
+                                  formatLocationLabel(task.city, task.state) ||
+                                  'In-person'
+                                } · Exact address revealed after acceptance.`}
+                          </span>
+                        )}
                     </div>
+
+                    <GigProgressTracker
+                      status={
+                        isCompleted &&
+                        app.status === APPLICATION_STATUSES.ACCEPTED
+                          ? 'completed'
+                          : app.status
+                      }
+                      appliedAt={app.appliedAt || app.createdAt}
+                      acceptedAt={app.acceptedAt || task?.acceptedAt}
+                      completedAt={task?.completedAt || app.completedAt}
+                    />
+
+                    {canChat && (
+                      <DirectUpiPaymentBox
+                        viewerRole="worker"
+                        task={task}
+                        application={app}
+                        busy={busyId === app.id}
+                        onMarkWorkDone={() => handleMarkWorkDone(app)}
+                        onSaveUpi={handleSaveWorkerUpi}
+                        onConfirmReceived={() => handleConfirmReceived(app)}
+                        onDisputeCreated={refresh}
+                      />
+                    )}
 
                     <p
                       className="text-small"
@@ -282,6 +414,24 @@ export function MyApplications() {
                         View gig
                       </Link>
 
+                      {canChat && (
+                        <Button
+                          variant="soft"
+                          size="sm"
+                          onClick={() => setChatApp(app)}
+                        >
+                          <MessageSquare size={16} strokeWidth={2} />
+                          <span>Chat</span>
+                          {unreadChatAppIds.includes(app.id) && (
+                            <span
+                              className="chat-btn__unread-dot"
+                              title="Unread message"
+                              aria-hidden="true"
+                            />
+                          )}
+                        </Button>
+                      )}
+
                       {app.status === APPLICATION_STATUSES.PENDING && (
                         <Button
                           variant="danger"
@@ -297,13 +447,14 @@ export function MyApplications() {
                         (reviewedMap[app.taskId] ? (
                           <Badge variant="completed">Reviewed</Badge>
                         ) : (
-                          <Link
-                            to={`/review/${app.taskId}`}
-                            className="niva-btn niva-btn--primary niva-btn--sm"
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            onClick={() => openReviewModal(task)}
                           >
                             <Star size={18} strokeWidth={2} />
-                            <span>Leave review</span>
-                          </Link>
+                            <span>Leave a review</span>
+                          </Button>
                         ))}
                     </div>
                   </Card>
@@ -347,11 +498,13 @@ export function MyApplications() {
               const isOwn = task.posterId === user?.uid;
               const existingApp = applications.find((a) => a.taskId === task.id);
               const isOpen = task.status === TASK_STATUSES.OPEN;
+              const isExpired = isOpen && isTaskExpired(task);
               const canApplyNow =
                 !isOwn &&
                 !existingApp &&
                 !task.restrictedMinor &&
-                isOpen;
+                isOpen &&
+                !isExpired;
 
               return (
                 <Card key={task.id} className="stack-md">
@@ -361,6 +514,7 @@ export function MyApplications() {
                       <Badge variant={modeVariant}>
                         {formatModeLabel(workMode)}
                       </Badge>
+                      {isExpired && <Badge variant="expired">Expired</Badge>}
                       <Badge variant={riskVariant}>{formatRiskLabel(risk)}</Badge>
                     </div>
 
@@ -409,6 +563,15 @@ export function MyApplications() {
 
                   {guidancePromptTaskId === task.id && canApplyNow && (
                     <div className="safety-callout stack-sm">
+                      {requiresLocationForWorkMode(workMode) && (
+                        <div className="notice notice--terracotta" role="note">
+                          <ShieldAlert size={16} strokeWidth={2} color="#7D2E2E" />
+                          <span className="text-small">
+                            If you are under 18, guardian consent is required before
+                            accepting in-person work.
+                          </span>
+                        </div>
+                      )}
                       <label className="checkbox-row">
                         <input
                           type="checkbox"
@@ -450,6 +613,7 @@ export function MyApplications() {
                         variant="primary"
                         size="sm"
                         loading={busyId === task.id}
+                        disabled={Boolean(profile?.restricted)}
                         onClick={() => handleQuickApply(task)}
                       >
                         Apply now
@@ -460,6 +624,10 @@ export function MyApplications() {
                       <Badge variant={existingApp.status}>
                         Applied · {formatStatusLabel(existingApp.status)}
                       </Badge>
+                    ) : isExpired ? (
+                      <Button type="button" variant="soft" size="sm" disabled>
+                        Expired
+                      </Button>
                     ) : task.restrictedMinor ? (
                       <Badge variant="city">Age restricted</Badge>
                     ) : (
@@ -481,6 +649,30 @@ export function MyApplications() {
           </div>
         )}
       </div>
+
+      <ReviewModal
+        isOpen={Boolean(reviewTask)}
+        onClose={() => setReviewTask(null)}
+        task={reviewTask}
+        reviewee={reviewPoster}
+        reviewerProfile={profile}
+        isTaskPoster={false}
+        onSubmitted={() => {
+          if (reviewTask?.id) {
+            setReviewedMap((prev) => ({ ...prev, [reviewTask.id]: true }));
+          }
+        }}
+      />
+
+      <GigChatDrawer
+        isOpen={Boolean(chatApp)}
+        onClose={() => setChatApp(null)}
+        application={chatApp}
+        task={chatApp?.task}
+        currentUid={user?.uid}
+        viewerRole="worker"
+        notifications={notifications}
+      />
     </PageShell>
   );
 }

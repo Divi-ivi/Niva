@@ -191,6 +191,19 @@ export function requiresLocationForWorkMode(workMode) {
   return workMode === 'offline' || workMode === 'either';
 }
 
+export function taskNeedsLocation(taskOrWorkMode, hasPhysicalHandoff = false) {
+  if (typeof taskOrWorkMode === 'object' && taskOrWorkMode !== null) {
+    return (
+      requiresLocationForWorkMode(getTaskWorkMode(taskOrWorkMode)) ||
+      Boolean(taskOrWorkMode.hasPhysicalHandoff)
+    );
+  }
+  return (
+    requiresLocationForWorkMode(taskOrWorkMode) ||
+    Boolean(hasPhysicalHandoff)
+  );
+}
+
 export function taskMatchesWorkMode(task, filterWorkMode = 'all') {
   const mode = getTaskWorkMode(task);
   if (!filterWorkMode || filterWorkMode === 'all') return true;
@@ -232,6 +245,30 @@ function parseFlexibleDate(value) {
   return Number.isNaN(dt.getTime()) ? null : dt;
 }
 
+export function normalizeDateToYmd(dateValue) {
+  const parsed = parseFlexibleDate(dateValue);
+  if (!parsed) return '';
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function isWeekendDate(taskOrDate) {
+  if (!taskOrDate) return false;
+  if (typeof taskOrDate === 'object' && taskOrDate !== null && !(taskOrDate instanceof Date)) {
+    if (taskOrDate.weekendOnly === true) return true;
+    const parsed = parseFlexibleDate(taskOrDate.date || taskOrDate.deadline);
+    if (!parsed) return false;
+    const day = parsed.getDay();
+    return day === 0 || day === 6;
+  }
+  const parsed = parseFlexibleDate(taskOrDate);
+  if (!parsed) return false;
+  const day = parsed.getDay();
+  return day === 0 || day === 6;
+}
+
 export function isDateDueToday(dateValue, referenceDate = new Date()) {
   const parsed = parseFlexibleDate(dateValue);
   if (!parsed) return false;
@@ -248,9 +285,40 @@ export function isDateDueToday(dateValue, referenceDate = new Date()) {
   return taskDay.getTime() === today.getTime();
 }
 
-export function isTaskUrgentOrToday(task, referenceDate = new Date()) {
+export function isTaskUrgent(task, referenceDate = new Date()) {
   if (!task) return false;
   if (task.urgent === true || task.dueToday === true) return true;
+  const rawDate = task.date || task.deadline;
+  const parsed = parseFlexibleDate(rawDate);
+  if (!parsed) return false;
+
+  if (typeof rawDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawDate.trim())) {
+    const taskDay = new Date(
+      parsed.getFullYear(),
+      parsed.getMonth(),
+      parsed.getDate()
+    );
+    const today = new Date(
+      referenceDate.getFullYear(),
+      referenceDate.getMonth(),
+      referenceDate.getDate()
+    );
+    const diffDays = Math.round(
+      (taskDay.getTime() - today.getTime()) / (24 * 60 * 60 * 1000)
+    );
+    return diffDays >= 0 && diffDays <= 1;
+  }
+
+  const diffMs = parsed.getTime() - referenceDate.getTime();
+  return (
+    isDateDueToday(parsed, referenceDate) ||
+    (diffMs >= 0 && diffMs <= 24 * 60 * 60 * 1000)
+  );
+}
+
+export function isTaskUrgentOrToday(task, referenceDate = new Date()) {
+  if (!task) return false;
+  if (isTaskUrgent(task, referenceDate)) return true;
   const parsed = parseFlexibleDate(task.date || task.deadline);
   if (!parsed) return false;
 
@@ -270,6 +338,12 @@ export function isTaskUrgentOrToday(task, referenceDate = new Date()) {
   return diffDays >= 0 && diffDays <= 2;
 }
 
+export function isTaskFlexibleOrDelayed(task, referenceDate = new Date()) {
+  if (!task) return false;
+  if (task.flexible === true || task.delayedStart === true) return true;
+  return !isTaskUrgent(task, referenceDate);
+}
+
 export function isTaskNoExperienceNeeded(task) {
   if (!task) return false;
   if (typeof task.noExperienceNeeded === 'boolean') {
@@ -278,19 +352,41 @@ export function isTaskNoExperienceNeeded(task) {
   if (typeof task.noExperienceRequired === 'boolean') {
     return task.noExperienceRequired;
   }
-  if (typeof task.experience === 'string') {
-    const exp = task.experience.trim().toLowerCase();
+  if (typeof task.experienceRequired === 'boolean') {
+    return !task.experienceRequired;
+  }
+
+  const rawExp =
+    task.experience !== undefined
+      ? task.experience
+      : task.requiredExperience !== undefined
+      ? task.requiredExperience
+      : task.minExperience;
+
+  if (typeof rawExp === 'number') {
+    return rawExp <= 0;
+  }
+  if (typeof rawExp === 'string') {
+    const exp = rawExp.trim().toLowerCase();
     if (
-      ['none', 'optional', 'no', 'no experience', 'not required', 'beginner'].includes(
-        exp
-      )
+      [
+        '',
+        '0',
+        'none',
+        'optional',
+        'no',
+        'no experience',
+        'not required',
+        'beginner',
+      ].includes(exp)
     ) {
       return true;
     }
-    if (exp && !['any', 'flexible'].includes(exp)) {
+    if (!['any', 'flexible'].includes(exp)) {
       return false;
     }
   }
+
   const risk = getTaskRiskLevel(task);
   if (risk !== RISK_LEVELS.NON_HARM) return false;
   const desc = `${task.title || ''} ${task.description || ''}`;
@@ -340,6 +436,7 @@ export function validateTaskForm({
   date,
   workMode,
   mode,
+  hasPhysicalHandoff = false,
   state,
   city,
   workLocation,
@@ -360,7 +457,7 @@ export function validateTaskForm({
   }
 
   const effectiveMode = workMode || mode || 'online';
-  if (requiresLocationForWorkMode(effectiveMode)) {
+  if (taskNeedsLocation(effectiveMode, hasPhysicalHandoff)) {
     if (!state || !state.trim()) {
       errors.state = 'Select a state for this gig.';
     }
@@ -383,13 +480,33 @@ export function validateTaskForm({
   };
 }
 
-export function validateProfileForm({ name, bio }) {
+export function validateUpiId(upiId) {
+  if (!upiId || !String(upiId).trim()) return '';
+  const clean = String(upiId).trim();
+  const ok = /^[a-zA-Z0-9._-]{2,}@[a-zA-Z0-9]{2,}$/.test(clean);
+  return ok ? '' : 'Enter a valid UPI ID (e.g. name@upi or phone@ybl).';
+}
+
+export function buildUpiDeepLink({ upiId, workerName, amount, gigTitle }) {
+  if (!upiId || !String(upiId).trim()) return '';
+  const pa = encodeURIComponent(String(upiId).trim()).replace(/%40/g, '@');
+  const pn = encodeURIComponent((workerName || 'Niva Helper').trim());
+  const am = encodeURIComponent(String(Number(amount) || 0));
+  const tn = encodeURIComponent((gigTitle || 'Niva gig payment').trim().slice(0, 80));
+  return `upi://pay?pa=${pa}&pn=${pn}&am=${am}&cu=INR&tn=${tn}`;
+}
+
+export function validateProfileForm({ name, bio, upiId }) {
   const errors = {};
   if (!name || name.trim().length < 2) {
     errors.name = 'Name must be at least 2 characters.';
   }
   if (bio && bio.length > MAX_BIO_LENGTH) {
     errors.bio = `Bio cannot exceed ${MAX_BIO_LENGTH} characters.`;
+  }
+  const upiErr = validateUpiId(upiId);
+  if (upiErr) {
+    errors.upiId = upiErr;
   }
   return {
     valid: Object.keys(errors).length === 0,
@@ -411,4 +528,51 @@ export function validateAttachmentFile(file, isDemo = true) {
     return `${file.name} exceeds the ${mb} MB attachment limit.`;
   }
   return '';
+}
+
+export function isTaskExpired(task, referenceDate = new Date()) {
+  if (!task) return false;
+  const todayYmd = normalizeDateToYmd(referenceDate);
+  if (!todayYmd) return false;
+  const eventYmd = normalizeDateToYmd(task.date || task.deadline);
+  const dueYmd = normalizeDateToYmd(task.dueDate);
+  if (eventYmd && eventYmd < todayYmd) return true;
+  if (dueYmd && dueYmd < todayYmd) return true;
+  return false;
+}
+
+export function getDueDateStatus(dueDateValue, referenceDate = new Date()) {
+  const dueYmd = normalizeDateToYmd(dueDateValue);
+  if (!dueYmd) return null;
+  const parsed = parseFlexibleDate(dueYmd);
+  if (!parsed) return null;
+
+  const dueDay = new Date(
+    parsed.getFullYear(),
+    parsed.getMonth(),
+    parsed.getDate()
+  );
+  const today = new Date(
+    referenceDate.getFullYear(),
+    referenceDate.getMonth(),
+    referenceDate.getDate()
+  );
+  const diffDays = Math.round(
+    (dueDay.getTime() - today.getTime()) / (24 * 60 * 60 * 1000)
+  );
+
+  if (diffDays < 0) {
+    return { kind: 'overdue', label: 'Overdue', badgeVariant: 'overdue' };
+  }
+  if (diffDays === 0) {
+    return { kind: 'today', label: 'Due today', badgeVariant: 'due-today' };
+  }
+  if (diffDays <= 2) {
+    return {
+      kind: 'soon',
+      label: `Due in ${diffDays} ${diffDays === 1 ? 'day' : 'days'}`,
+      badgeVariant: 'due-soon',
+    };
+  }
+  return null;
 }

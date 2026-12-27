@@ -4,14 +4,16 @@ import {
   BROWSE_WORK_MODE_OPTIONS,
   CATEGORIES,
   CITIES,
+  EXPERIENCE_FILTER_OPTIONS,
   INDIA_STATES_CITIES,
-  PRICE_BANDS,
+  MIN_PAY_OPTIONS,
   SORT_OPTIONS,
   STATES,
+  URGENCY_OPTIONS,
 } from '../../utils/constants';
+import { formatDate } from '../../utils/format';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
-import { QuickFilterPills } from './QuickFilterPills';
 
 export function FilterDrawer({
   isOpen,
@@ -22,12 +24,21 @@ export function FilterDrawer({
   onReset,
 }) {
   const [draft, setDraft] = useState(filters);
+  const [dateInput, setDateInput] = useState('');
 
   useEffect(() => {
     setDraft(filters);
+    setDateInput('');
   }, [filters, isOpen]);
 
   if (!isOpen) return null;
+
+  const selectedCategories = Array.isArray(draft.selectedCategories)
+    ? draft.selectedCategories
+    : [];
+  const selectedDates = Array.isArray(draft.selectedDates)
+    ? draft.selectedDates
+    : [];
 
   const cityOptions =
     draft.state && draft.state !== 'All'
@@ -38,6 +49,38 @@ export function FilterDrawer({
     (draft.state && draft.state !== 'All') ||
     (draft.city && draft.city !== 'All');
 
+  function toggleCategory(cat) {
+    setDraft((prev) => {
+      const current = Array.isArray(prev.selectedCategories)
+        ? prev.selectedCategories
+        : [];
+      const next = current.includes(cat)
+        ? current.filter((item) => item !== cat)
+        : [...current, cat];
+      return { ...prev, selectedCategories: next };
+    });
+  }
+
+  function handleDatePick(e) {
+    const picked = e.target.value;
+    if (!picked) return;
+    setDraft((prev) => {
+      const current = Array.isArray(prev.selectedDates)
+        ? prev.selectedDates
+        : [];
+      if (current.includes(picked)) return prev;
+      return { ...prev, selectedDates: [...current, picked] };
+    });
+    setDateInput('');
+  }
+
+  function removeDate(dateStr) {
+    setDraft((prev) => ({
+      ...prev,
+      selectedDates: (prev.selectedDates || []).filter((d) => d !== dateStr),
+    }));
+  }
+
   function handleApply(e) {
     e.preventDefault();
     onApply(draft);
@@ -45,7 +88,12 @@ export function FilterDrawer({
   }
 
   return (
-    <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Filter gigs">
+    <div
+      className="drawer-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Filter gigs"
+    >
       <form className="drawer-panel stack-md" onSubmit={handleApply}>
         <div className="row-between">
           <h2>Filter gigs</h2>
@@ -59,50 +107,176 @@ export function FilterDrawer({
           </button>
         </div>
 
-        <Input
-          id="filter-category"
-          as="select"
-          label="Category"
-          value={draft.category || 'All'}
-          onChange={(e) => setDraft({ ...draft, category: e.target.value })}
-        >
-          <option value="All">All Categories</option>
-          {CATEGORIES.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </Input>
-
+        {/* 1. Multi-select Categories */}
         <div className="niva-field">
-          <span className="niva-label">Quick Filters</span>
-          <QuickFilterPills
-            urgentToday={Boolean(draft.urgentToday)}
-            onToggleUrgentToday={() =>
-              setDraft((prev) => ({
-                ...prev,
-                urgentToday: !prev.urgentToday,
-              }))
-            }
-            priceBand={draft.priceBand || PRICE_BANDS.ALL}
-            onTogglePriceBand={(band) =>
-              setDraft((prev) => ({
-                ...prev,
-                priceBand: prev.priceBand === band ? PRICE_BANDS.ALL : band,
-              }))
-            }
-            noExperienceOnly={Boolean(draft.noExperienceOnly)}
-            onToggleNoExperienceOnly={() =>
-              setDraft((prev) => ({
-                ...prev,
-                noExperienceOnly: !prev.noExperienceOnly,
-              }))
-            }
-            wrap
-            ariaLabel="Quick filters inside drawer"
-          />
+          <div className="row-between">
+            <span className="niva-label">Categories</span>
+            <span className="text-small text-muted">
+              {selectedCategories.length > 0
+                ? `${selectedCategories.length} selected`
+                : 'All categories'}
+            </span>
+          </div>
+          <div
+            className="filter-drawer__chips"
+            role="group"
+            aria-label="Filter by categories"
+          >
+            {CATEGORIES.map((cat) => {
+              const active = selectedCategories.includes(cat);
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  aria-pressed={active}
+                  className={`niva-chip ${active ? 'niva-chip--active' : ''}`}
+                  onClick={() => toggleCategory(cat)}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
+        {/* 2. Dates / Availability (Multi-date + Weekend only) */}
+        <div className="niva-field">
+          <span className="niva-label">Dates / Availability</span>
+          <Input
+            id="filter-date-picker"
+            type="date"
+            label="Select specific dates"
+            value={dateInput}
+            onChange={handleDatePick}
+          />
+          {selectedDates.length > 0 && (
+            <div
+              className="filter-drawer__chips"
+              role="group"
+              aria-label="Selected dates"
+            >
+              {selectedDates.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  className="niva-chip niva-chip--active filter-drawer__chip-remove"
+                  aria-label={`Remove date ${d}`}
+                  onClick={() => removeDate(d)}
+                >
+                  <span>{formatDate(d)}</span>
+                  <X size={14} strokeWidth={2.5} aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="filter-drawer__chips">
+            <button
+              type="button"
+              aria-pressed={Boolean(draft.weekendOnly)}
+              className={`niva-chip ${
+                draft.weekendOnly ? 'niva-chip--active' : ''
+              }`}
+              onClick={() =>
+                setDraft((prev) => ({ ...prev, weekendOnly: !prev.weekendOnly }))
+              }
+            >
+              Weekend only
+            </button>
+          </div>
+        </div>
+
+        {/* 3. Minimum Pay pills */}
+        <div className="niva-field">
+          <span className="niva-label">Minimum pay</span>
+          <div
+            className="filter-drawer__chips"
+            role="group"
+            aria-label="Filter by minimum pay"
+          >
+            {MIN_PAY_OPTIONS.map((opt) => {
+              const active = Number(draft.minPay) === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  className={`niva-chip ${active ? 'niva-chip--active' : ''}`}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      minPay: Number(prev.minPay) === opt.value ? null : opt.value,
+                    }))
+                  }
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 4. Urgency / Timing */}
+        <div className="niva-field">
+          <span className="niva-label">Urgency / Timing</span>
+          <div
+            className="filter-drawer__chips"
+            role="group"
+            aria-label="Filter by urgency"
+          >
+            {URGENCY_OPTIONS.map((opt) => {
+              const active = draft.urgency === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  className={`niva-chip ${active ? 'niva-chip--active' : ''}`}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      urgency: prev.urgency === opt.value ? '' : opt.value,
+                    }))
+                  }
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 5. Experience */}
+        <div className="niva-field">
+          <span className="niva-label">Experience</span>
+          <div
+            className="filter-drawer__chips"
+            role="group"
+            aria-label="Filter by experience"
+          >
+            {EXPERIENCE_FILTER_OPTIONS.map((opt) => {
+              const active = draft.experienceFilter === opt.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  aria-pressed={active}
+                  className={`niva-chip ${active ? 'niva-chip--active' : ''}`}
+                  onClick={() =>
+                    setDraft((prev) => ({
+                      ...prev,
+                      experienceFilter:
+                        prev.experienceFilter === opt.value ? '' : opt.value,
+                    }))
+                  }
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 6. Work mode + dependent State / City */}
         <div className="niva-field">
           <span className="niva-label">Work mode</span>
           <div className="segmented" role="group" aria-label="Filter by work mode">
@@ -177,6 +351,33 @@ export function FilterDrawer({
           </div>
         )}
 
+        {/* 7. Pickup / Delivery */}
+        <div className="niva-field">
+          <span className="niva-label">Physical handoff</span>
+          <div
+            className="filter-drawer__chips"
+            role="group"
+            aria-label="Filter by physical pickup or delivery"
+          >
+            <button
+              type="button"
+              aria-pressed={Boolean(draft.pickupDeliveryOnly)}
+              className={`niva-chip ${
+                draft.pickupDeliveryOnly ? 'niva-chip--active' : ''
+              }`}
+              onClick={() =>
+                setDraft((prev) => ({
+                  ...prev,
+                  pickupDeliveryOnly: !prev.pickupDeliveryOnly,
+                }))
+              }
+            >
+              Pickup / Delivery
+            </button>
+          </div>
+        </div>
+
+        {/* 8. Sort by */}
         <Input
           id="filter-sort"
           as="select"
@@ -191,17 +392,7 @@ export function FilterDrawer({
           ))}
         </Input>
 
-        <Input
-          id="filter-min-pay"
-          type="number"
-          min="0"
-          step="50"
-          label="Minimum pay (₹)"
-          placeholder="e.g. 300"
-          value={draft.minPay}
-          onChange={(e) => setDraft({ ...draft, minPay: e.target.value })}
-        />
-
+        {/* 8. Minor safety */}
         {isMinorWorker ? (
           <div className="safety-callout text-small">
             Minor safety active: gigs are automatically filtered to match your age tier.
@@ -219,11 +410,13 @@ export function FilterDrawer({
           </label>
         )}
 
+        {/* 9. Reset + Apply Filters */}
         <div className="row-wrap">
           <Button
             variant="soft"
             onClick={() => {
               onReset();
+              setDateInput('');
               onClose();
             }}
           >

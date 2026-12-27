@@ -1,4 +1,6 @@
+import { MessageSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { DirectUpiPaymentBox } from '../task/DirectUpiPaymentBox';
 import { AttachmentList } from '../ui/AttachmentField';
 import { Badge } from '../ui/Badge';
 import { Button } from '../ui/Button';
@@ -10,11 +12,21 @@ import { RatingStars } from './RatingStars';
 
 export function ApplicantCard({
   application,
+  task = null,
   taskStatus,
   accepting = false,
+  paymentBusy = false,
+  hasUnreadChat = false,
   onAccept,
+  onMarkPaid,
+  onOpenChat = null,
+  onDisputeCreated = null,
 }) {
-  const isAccepted = application.status === 'accepted';
+  const isAccepted = ['accepted', 'completed'].includes(application.status);
+  const canChat = isAccepted;
+  const workerCompletedCount = Number(
+    application.workerCompletedGigs ?? application.workerRatingCount ?? 0
+  );
   const isMuted =
     (taskStatus !== 'open' && !isAccepted) || application.status === 'rejected';
 
@@ -32,20 +44,31 @@ export function ApplicantCard({
               <strong>{application.workerName}</strong>
               <ProfileTrustBadge verified={Boolean(application.workerVerified)} />
             </div>
-            <RatingStars
-              value={application.workerRating}
-              count={application.workerRatingCount || (application.workerRating > 0 ? 1 : 0)}
-            />
+            <div className="row-wrap" style={{ gap: '8px' }}>
+              <RatingStars
+                value={application.workerRating}
+                count={application.workerRatingCount || (application.workerRating > 0 ? 1 : 0)}
+              />
+              <span className="reliability-stat">
+                {workerCompletedCount}{' '}
+                {workerCompletedCount === 1 ? 'completed gig' : 'completed gigs'}
+              </span>
+            </div>
           </div>
         </div>
 
-        {isAccepted ? (
-          <Badge variant="accepted">Accepted</Badge>
-        ) : application.status === 'rejected' ? (
-          <Badge variant="rejected">Not chosen</Badge>
-        ) : (
-          <Badge variant="pending">Pending</Badge>
-        )}
+        <div className="row-wrap" style={{ gap: '6px' }}>
+          {application.hasDispute && (
+            <Badge variant="dispute">Issue reported — under review</Badge>
+          )}
+          {isAccepted ? (
+            <Badge variant="accepted">Accepted</Badge>
+          ) : application.status === 'rejected' ? (
+            <Badge variant="rejected">Not chosen</Badge>
+          ) : (
+            <Badge variant="pending">Pending</Badge>
+          )}
+        </div>
       </div>
 
       {application.workerSkills?.length > 0 && (
@@ -68,8 +91,45 @@ export function ApplicantCard({
         “{application.message}”
       </p>
 
+      {application.referenceGig && (
+        <div className="ref-gig-box stack-sm" style={{ gap: '6px' }}>
+          <div className="row-between" style={{ flexWrap: 'wrap', gap: '6px' }}>
+            <span className="niva-label" style={{ margin: 0 }}>
+              Attached similar gig
+            </span>
+            <Chip isStatic>{application.referenceGig.category}</Chip>
+          </div>
+          <strong>{application.referenceGig.title}</strong>
+          <div className="row-wrap" style={{ gap: '8px' }}>
+            {application.referenceGig.posterRating > 0 && (
+              <RatingStars
+                value={application.referenceGig.posterRating}
+                count={1}
+                showCount={false}
+              />
+            )}
+            {application.referenceGig.posterTags?.map((tag) => (
+              <Chip key={tag} isStatic>
+                {tag}
+              </Chip>
+            ))}
+          </div>
+        </div>
+      )}
+
       {application.attachments?.length > 0 && (
         <AttachmentList attachments={application.attachments} />
+      )}
+
+      {isAccepted && (
+        <DirectUpiPaymentBox
+          viewerRole="poster"
+          task={task}
+          application={application}
+          busy={paymentBusy}
+          onMarkPaid={() => onMarkPaid?.(application)}
+          onDisputeCreated={onDisputeCreated}
+        />
       )}
 
       <div className="row-wrap">
@@ -79,6 +139,24 @@ export function ApplicantCard({
         >
           View profile
         </Link>
+
+        {canChat && onOpenChat && (
+          <Button
+            variant="soft"
+            size="sm"
+            onClick={() => onOpenChat(application)}
+          >
+            <MessageSquare size={16} strokeWidth={2} />
+            <span>Chat</span>
+            {hasUnreadChat && (
+              <span
+                className="chat-btn__unread-dot"
+                title="Unread message"
+                aria-hidden="true"
+              />
+            )}
+          </Button>
+        )}
 
         {taskStatus === 'open' && application.status === 'pending' && (
           <Button
