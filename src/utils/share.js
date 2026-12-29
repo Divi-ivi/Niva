@@ -29,13 +29,10 @@ export function getWhatsAppShareUrl(task, gigUrl) {
 
 export async function shareGigLink(task) {
   const url = getGigShareUrl(task?.id);
-  const text = formatGigShareMessage(task, url);
 
   if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
     try {
       await navigator.share({
-        title: task?.title || 'Gig on Niva',
-        text,
         url,
       });
       return { status: 'shared', url };

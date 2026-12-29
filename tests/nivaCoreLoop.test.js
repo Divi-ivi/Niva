@@ -1994,14 +1994,45 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       pay: 400,
       workMode: 'online',
     });
-    expect(shareMock).toHaveBeenCalled();
+    expect(shareMock).toHaveBeenCalledWith({
+      url: '/tasks/task_share_abort',
+    });
     expect(shareAbortRes.status).toBe('cancelled');
+
+    const origWindow = globalThis.window;
+    globalThis.window = { location: { origin: 'https://niva-j2e3.onrender.com' } };
+    const successShareMock = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'share', {
+      value: successShareMock,
+      configurable: true,
+    });
+    const shareOkRes = await shareGigLink({
+      id: 'task_share_ok',
+      title: 'Design card',
+      pay: 500,
+      workMode: 'online',
+    });
+    expect(successShareMock).toHaveBeenCalledTimes(1);
+    const sharePayload = successShareMock.mock.calls[0][0];
+    expect(sharePayload).toEqual({
+      url: 'https://niva-j2e3.onrender.com/tasks/task_share_ok',
+    });
+    expect(sharePayload.text).toBeUndefined();
+    expect(sharePayload.title).toBeUndefined();
+    expect(shareOkRes.status).toBe('shared');
+    if (origWindow === undefined) {
+      delete globalThis.window;
+    } else {
+      globalThis.window = origWindow;
+    }
+
     Object.defineProperty(navigator, 'share', {
       value: origShare,
       configurable: true,
     });
 
     const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+    expect(html).toContain('property="og:site_name" content="Niva"');
     expect(html).toContain('property="og:title" content="Niva — Work that fits your life"');
     expect(html).toContain(
       'content="Find and post flexible, short-term local and online gigs for students, teens, and homemakers."'
@@ -2011,6 +2042,80 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
     expect(html).toContain('property="og:image"');
     expect(html).toContain('name="twitter:card" content="summary_large_image"');
     expect(fs.existsSync(path.resolve('public/og-image.png'))).toBe(true);
+
+    const { renderHtmlWithOg, injectTaskOgMeta, fetchTaskForOg } = await import(
+      '../scripts/serveDist.mjs'
+    );
+    const gigOgHtml = await renderHtmlWithOg(html, {
+      origin: 'https://niva-j2e3.onrender.com',
+      urlPath: '/tasks/task_canva_menu',
+    });
+    expect(gigOgHtml).toContain(
+      'property="og:url" content="https://niva-j2e3.onrender.com/tasks/task_canva_menu"'
+    );
+    expect(gigOgHtml).toContain(
+      'Design 3 warm-toned Canva menu cards for weekend pop-up — ₹600 · Niva'
+    );
+    expect(gigOgHtml).toContain(
+      'Online gig on Niva. Tap to view details and apply.'
+    );
+    expect(gigOgHtml).toContain('https://niva-j2e3.onrender.com/og-image.png');
+
+    // Firestore REST lookup helper parses task fields & falls back cleanly on error
+    const fsTask = await fetchTaskForOg('remote_gig_1', {
+      projectId: 'niva-test',
+      fetchImpl: async () => ({
+        ok: true,
+        json: async () => ({
+          fields: {
+            title: { stringValue: 'Math tutoring session' },
+            pay: { integerValue: '450' },
+            workMode: { stringValue: 'offline' },
+            city: { stringValue: 'Jaipur' },
+          },
+        }),
+      }),
+    });
+    expect(fsTask).toEqual({
+      id: 'remote_gig_1',
+      title: 'Math tutoring session',
+      pay: 450,
+      mode: 'Offline',
+      city: 'Jaipur',
+    });
+    expect(
+      await fetchTaskForOg('remote_err', {
+        projectId: 'niva-test',
+        fetchImpl: async () => {
+          throw new Error('network down');
+        },
+      })
+    ).toBeNull();
+
+    // Escapes XSS/HTML chars and falls back cleanly on unknown tasks
+    const escapedHtml = injectTaskOgMeta(
+      html,
+      {
+        id: 'task_xss',
+        title: 'Menu & "<Poster>"',
+        pay: 750,
+        workMode: 'offline',
+        city: 'Kota',
+      },
+      'https://niva-j2e3.onrender.com'
+    );
+    expect(escapedHtml).toContain(
+      'Menu &amp; &quot;&lt;Poster&gt;&quot; — ₹750 · Niva'
+    );
+    expect(escapedHtml).toContain(
+      'Offline gig on Niva in Kota. Tap to view details and apply.'
+    );
+    const fallbackHtml = await renderHtmlWithOg(html, {
+      origin: 'https://niva-j2e3.onrender.com',
+      urlPath: '/tasks/nonexistent_gig_id',
+      fetchTask: async () => null,
+    });
+    expect(fallbackHtml).toBe(html);
 
     // Saved Search Gig Alerts, 5-skill cap, and Chat read receipts (`readBy`/`seenAt`)
     expect(STARTER_SKILLS).toContain('Reel Editing');
