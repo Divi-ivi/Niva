@@ -76,7 +76,7 @@ export function Login() {
     try {
       const res = await sendPasswordReset(resetEmail);
       setResetNotice(
-        `Password reset link sent to ${res.email}. Check your inbox and Spam/Junk folder.`
+        `Password reset link sent to ${res.email}. Check your inbox and Spam folder.`
       );
     } catch (err) {
       setResetError(err.message || 'Could not send password reset email.');
@@ -94,7 +94,7 @@ export function Login() {
               <div className="stack-sm" style={{ gap: '4px' }}>
                 <h1>Reset your password</h1>
                 <p className="text-muted">
-                  Enter your account email and Firebase will send you a password reset link.
+                  Enter your account email and we will send you a password reset link.
                 </p>
               </div>
 

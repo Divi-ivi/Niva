@@ -132,12 +132,7 @@ export function Browse() {
   return (
     <PageShell>
       <div className="stack-lg">
-        <div className="stack-sm" style={{ gap: '4px' }}>
-          <h1>Browse gigs</h1>
-          <p className="text-muted">
-            Short-term online and neighborhood tasks that fit your day.
-          </p>
-        </div>
+        <h1>Browse gigs</h1>
 
         <RestrictedAppealBanner />
 

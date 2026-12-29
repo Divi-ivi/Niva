@@ -32,12 +32,12 @@ export function PageShell({
         >
           <div className="container row-between" style={{ flexWrap: 'wrap' }}>
             <span className="text-muted">
-              niva MVP · Payments are simulated only; no real money moves.
-              {isDemoMode ? ' · Local demo storage active.' : ''}
+              niva · Work that fits your life
+              {isDemoMode ? ' · Local preview mode.' : ''}
             </span>
             <div className="row-wrap" style={{ gap: '16px', marginLeft: 'auto' }}>
               <Link to="/safety" className="text-small">
-                Safety guide
+                Safety
               </Link>
               <Link to="/coming-soon" className="text-small">
                 Coming Soon

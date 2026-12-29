@@ -8,7 +8,7 @@ import { isFirebaseConfigured } from '../../firebase';
 export function AttachmentField({
   files = [],
   onChange,
-  label = 'Attach photos or files (optional)',
+  label = 'Attachments',
   id = 'attachment-upload',
 }) {
   const inputRef = useRef(null);
@@ -45,11 +45,8 @@ export function AttachmentField({
     <div className="niva-field">
       <div className="niva-field__header">
         <label className="niva-label" htmlFor={id}>
-          {label}
+          {label} ({files.length}/{MAX_ATTACHMENTS})
         </label>
-        <span className="text-muted">
-          {files.length}/{MAX_ATTACHMENTS} optional
-        </span>
       </div>
 
       <input
@@ -71,9 +68,6 @@ export function AttachmentField({
           <Paperclip size={18} strokeWidth={2} />
           <span>Add file or photo</span>
         </button>
-        <span className="text-muted">
-          Optional — never attach ID cards, home addresses, or bank details.
-        </span>
       </div>
 
       {fileError && (

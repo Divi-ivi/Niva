@@ -63,11 +63,11 @@ export function ReportBlockMenu({
   }
 
   return (
-    <div className="stack-sm">
+    <div className={compactReportOnly ? 'report-menu__inline' : 'stack-sm'}>
       {compactReportOnly ? (
         <button
           type="button"
-          className="task-card__bookmark task-card__report"
+          className="task-card__icon-btn task-card__icon-btn--report"
           aria-label="Report gig"
           title="Report gig"
           onClick={(e) => {
@@ -90,7 +90,7 @@ export function ReportBlockMenu({
             onClick={() => setMenuOpen((prev) => !prev)}
           >
             <MoreVertical size={20} strokeWidth={2} />
-            <span className="text-small">Report / Block</span>
+            <span className="text-small">Report</span>
           </button>
 
           {menuOpen && (

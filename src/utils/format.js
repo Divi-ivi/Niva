@@ -86,13 +86,21 @@ export function formatStatusLabel(status) {
   return map[status] || status;
 }
 
-export function formatPaymentModeLabel(paymentMode) {
-  const map = {
-    upi_after_completion: 'UPI after completion',
-    cash: 'Cash',
-    advance_50: '50% advance',
-  };
-  return map[paymentMode] || 'UPI after completion';
+export function formatPaymentModeLabel(paymentMode, advancePercent = null) {
+  const adv = Number(advancePercent);
+  if (paymentMode === 'cash') return 'Cash';
+  if (paymentMode === 'advance_50' || paymentMode === '50_advance') {
+    return !Number.isNaN(adv) && adv >= 1 && adv <= 100
+      ? `UPI · ${adv}% advance`
+      : '50% advance';
+  }
+  if (paymentMode === 'upi' || paymentMode === 'upi_after_completion') {
+    if (!Number.isNaN(adv) && adv >= 1 && adv <= 100) {
+      return `UPI · ${adv}% advance`;
+    }
+    return paymentMode === 'upi' ? 'UPI' : 'UPI after completion';
+  }
+  return 'UPI';
 }
 
 export function formatHandoffBadgeLabel(handoffType) {
@@ -119,8 +127,8 @@ export function formatFileSize(bytes) {
 }
 
 export function formatRiskLabel(riskLevel) {
-  if (riskLevel === 'non_harm') return 'Safe 12+ · Guidance';
-  if (riskLevel === 'possibly_harmful') return '15+ · Guidance';
+  if (riskLevel === 'non_harm') return '12+';
+  if (riskLevel === 'possibly_harmful') return '15+';
   return '18+ only';
 }
 

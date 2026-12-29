@@ -253,12 +253,7 @@ export function MyApplications() {
   return (
     <PageShell>
       <div className="stack-lg">
-        <div className="stack-sm" style={{ gap: '4px' }}>
-          <h1>My Applications</h1>
-          <p className="text-muted">
-            Track submitted applications and apply to gigs you saved for later.
-          </p>
-        </div>
+        <h1>My Applications</h1>
 
         <div className="tabs" role="tablist" aria-label="Applications and saved gigs">
           <Chip
@@ -289,7 +284,6 @@ export function MyApplications() {
           ) : applications.length === 0 ? (
             <EmptyState
               title="No applications yet"
-              message="Browse open gigs and send a short intro note to apply."
               action={
                 <Link to="/tasks" className="niva-btn niva-btn--primary">
                   Browse gigs
@@ -323,11 +317,6 @@ export function MyApplications() {
                         )}
                         {isCompleted && (
                           <Badge variant="completed">Gig completed</Badge>
-                        )}
-                        {(app.paymentStatus === PAYMENT_STATUSES.CONFIRMED_RECEIVED ||
-                          task?.paymentStatus === PAYMENT_STATUSES.CONFIRMED_RECEIVED ||
-                          task?.paymentStatus === PAYMENT_STATUSES.SIMULATED_PAID) && (
-                          <Badge variant="confirmed">Paid ✓</Badge>
                         )}
                         {app.hasDispute && (
                           <Badge variant="dispute">Issue reported — under review</Badge>
@@ -467,7 +456,6 @@ export function MyApplications() {
         ) : savedTasks.length === 0 ? (
           <EmptyState
             title="No saved gigs yet"
-            message="Tap the bookmark icon on any gig card while browsing to save it for later."
             action={
               <Link to="/tasks" className="niva-btn niva-btn--primary">
                 Browse gigs
@@ -508,51 +496,58 @@ export function MyApplications() {
 
               return (
                 <Card key={task.id} className="stack-md">
-                  <div className="task-card__row1">
-                    <div className="row-wrap" style={{ gap: '6px' }}>
-                      <Chip isStatic>{task.category}</Chip>
+                  <div className="stack-sm" style={{ gap: '8px' }}>
+                    <div className="task-card__row1">
+                      <div className="task-card__cat-wrap">
+                        <Chip isStatic>{task.category}</Chip>
+                      </div>
+
+                      <div className="task-card__actions" style={{ gap: '8px' }}>
+                        <span className="task-card__pay">
+                          {formatPay(task.pay, task.payType)}
+                        </span>
+                        <button
+                          type="button"
+                          className="task-card__bookmark task-card__bookmark--saved"
+                          aria-label="Remove saved gig"
+                          aria-pressed={true}
+                          onClick={() => toggleSaveGig(task.id)}
+                        >
+                          <Bookmark
+                            size={17}
+                            strokeWidth={2}
+                            fill="#4F6D4B"
+                            color="#4F6D4B"
+                          />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="row-wrap task-card__badges">
                       <Badge variant={modeVariant}>
                         {formatModeLabel(workMode)}
                       </Badge>
-                      {isExpired && <Badge variant="expired">Expired</Badge>}
                       <Badge variant={riskVariant}>{formatRiskLabel(risk)}</Badge>
-                    </div>
-
-                    <div className="task-card__actions">
-                      <span className="task-card__pay">
-                        {formatPay(task.pay, task.payType)}
-                      </span>
-                      <button
-                        type="button"
-                        className="task-card__bookmark task-card__bookmark--saved"
-                        aria-label="Remove saved gig"
-                        aria-pressed={true}
-                        onClick={() => toggleSaveGig(task.id)}
-                      >
-                        <Bookmark
-                          size={18}
-                          strokeWidth={2}
-                          fill="#4F6D4B"
-                          color="#4F6D4B"
-                        />
-                      </button>
                     </div>
                   </div>
 
-                  <div className="stack-sm" style={{ gap: '4px' }}>
+                  <div className="stack-sm" style={{ gap: '6px' }}>
                     <Link to={`/tasks/${task.id}`} style={{ color: 'inherit' }}>
                       <h3 className="task-card__title">{task.title}</h3>
                     </Link>
-                    {locationText && (
-                      <span className="task-card__location">
-                        <MapPin size={14} strokeWidth={2} aria-hidden="true" />
-                        <span>{locationText}</span>
-                      </span>
-                    )}
-                    <span className="text-muted">
-                      By {task.posterName || 'Poster'} · Gig date:{' '}
-                      {formatDate(task.date)}
-                    </span>
+
+                    <div className="task-card__meta-line">
+                      <span>By {task.posterName || 'Poster'}</span>
+                      {locationText && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <MapPin size={13} strokeWidth={2} aria-hidden="true" />
+                          <span>{locationText}</span>
+                        </>
+                      )}
+                      <span aria-hidden="true">·</span>
+                      <span>{formatDate(task.date)}</span>
+                    </div>
                   </div>
 
                   {applySuccessId === task.id && (
@@ -607,41 +602,47 @@ export function MyApplications() {
                     </div>
                   )}
 
-                  <div className="row-wrap" style={{ marginTop: 'auto' }}>
-                    {canApplyNow ? (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        loading={busyId === task.id}
-                        disabled={Boolean(profile?.restricted)}
-                        onClick={() => handleQuickApply(task)}
-                      >
-                        Apply now
-                      </Button>
-                    ) : isOwn ? (
-                      <Badge variant="open">Your posted gig</Badge>
-                    ) : existingApp ? (
-                      <Badge variant={existingApp.status}>
-                        Applied · {formatStatusLabel(existingApp.status)}
-                      </Badge>
-                    ) : isExpired ? (
-                      <Button type="button" variant="soft" size="sm" disabled>
-                        Expired
-                      </Button>
-                    ) : task.restrictedMinor ? (
-                      <Badge variant="city">Age restricted</Badge>
-                    ) : (
-                      <Badge variant={task.status}>
-                        {formatStatusLabel(task.status)}
-                      </Badge>
-                    )}
+                  <div className="saved-card__footer">
+                    <div className="row-wrap" style={{ gap: '6px' }}>
+                      {isExpired ? (
+                        <Badge variant="expired">Expired</Badge>
+                      ) : isOwn ? (
+                        <Badge variant="open">Your posted gig</Badge>
+                      ) : existingApp ? (
+                        <Badge variant={existingApp.status}>
+                          Applied · {formatStatusLabel(existingApp.status)}
+                        </Badge>
+                      ) : !isOpen ? (
+                        <Badge variant={task.status}>
+                          {formatStatusLabel(task.status)}
+                        </Badge>
+                      ) : task.restrictedMinor ? (
+                        <Badge variant="city">Age restricted</Badge>
+                      ) : (
+                        <Badge variant="open">Open</Badge>
+                      )}
+                    </div>
 
-                    <Link
-                      to={`/tasks/${task.id}`}
-                      className="niva-btn niva-btn--outline niva-btn--sm"
-                    >
-                      View details
-                    </Link>
+                    <div className="row-wrap" style={{ gap: '8px', flexShrink: 0, marginLeft: 'auto' }}>
+                      {canApplyNow && (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          loading={busyId === task.id}
+                          disabled={Boolean(profile?.restricted)}
+                          onClick={() => handleQuickApply(task)}
+                        >
+                          Apply now
+                        </Button>
+                      )}
+
+                      <Link
+                        to={`/tasks/${task.id}`}
+                        className="niva-btn niva-btn--outline niva-btn--sm"
+                      >
+                        View details
+                      </Link>
+                    </div>
                   </div>
                 </Card>
               );

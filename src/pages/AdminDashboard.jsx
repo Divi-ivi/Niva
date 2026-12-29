@@ -88,8 +88,7 @@ export function AdminDashboard() {
               <div>
                 <h2>Access restricted</h2>
                 <p className="text-small text-muted">
-                  Only the configured Niva admin account (`VITE_ADMIN_UID`) can
-                  access the exception moderation queue.
+                  Only the designated Niva admin account can access this moderation page.
                 </p>
               </div>
             </div>
@@ -138,16 +137,7 @@ export function AdminDashboard() {
   return (
     <PageShell>
       <div className="stack-lg">
-        <div className="stack-sm" style={{ gap: '4px' }}>
-          <div className="row-wrap">
-            <h1>Admin Moderation Queue</h1>
-            <Badge variant="accepted">Exception-only</Badge>
-          </div>
-          <p className="text-muted">
-            Auto-guardrails handle routine reports; review flagged items,
-            appeals, and open disputes below.
-          </p>
-        </div>
+        <h1>Moderation</h1>
 
         <div className="tabs" role="tablist" aria-label="Admin views">
           <Chip
@@ -156,7 +146,7 @@ export function AdminDashboard() {
             active={activeTab === 'needs_action'}
             onClick={() => setActiveTab('needs_action')}
           >
-            Needs Action ({needsActionCount})
+            Pending ({needsActionCount})
           </Chip>
           <Chip
             role="tab"
@@ -164,7 +154,7 @@ export function AdminDashboard() {
             active={activeTab === 'disputes'}
             onClick={() => setActiveTab('disputes')}
           >
-            Open Disputes ({openDisputesCount})
+            Disputes ({openDisputesCount})
           </Chip>
           <Chip
             role="tab"

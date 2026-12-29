@@ -14,6 +14,7 @@ import { auth, db, isFirebaseConfigured, shouldUseFirestore } from '../firebase'
 import {
   AGE_TIERS,
   HANDOFF_TYPES,
+  LEGACY_PAYMENT_MODES,
   PAYMENT_MODES,
   PAYMENT_STATUSES,
   PRICE_BANDS,
@@ -227,6 +228,29 @@ async function prepareValidatedTaskData(posterProfile, taskInput) {
     : '';
   const dueDate = taskInput.dueDate ? normalizeDateToYmd(taskInput.dueDate) : '';
 
+  const allowedModes = new Set([
+    ...PAYMENT_MODES.map((m) => m.value),
+    ...LEGACY_PAYMENT_MODES,
+  ]);
+  const resolvedPaymentMode = allowedModes.has(taskInput.paymentMode)
+    ? taskInput.paymentMode
+    : 'upi';
+  const rawAdv = Number(taskInput.advancePercent);
+  const isLegacyAdv = ['advance_50', '50_advance'].includes(resolvedPaymentMode);
+  const resolvedAdvancePercent =
+    resolvedPaymentMode === 'cash'
+      ? null
+      : isLegacyAdv
+      ? !Number.isNaN(rawAdv) && rawAdv >= 1 && rawAdv <= 100
+        ? Math.round(rawAdv)
+        : 50
+      : taskInput.offerAdvance &&
+        !Number.isNaN(rawAdv) &&
+        rawAdv >= 1 &&
+        rawAdv <= 100
+      ? Math.round(rawAdv)
+      : null;
+
   return {
     cleanExactAddress,
     fields: {
@@ -246,9 +270,8 @@ async function prepareValidatedTaskData(posterProfile, taskInput) {
       hasExactAddress: Boolean(cleanExactAddress),
       pay: Number(taskInput.pay),
       payType: taskInput.payType || 'fixed',
-      paymentMode: PAYMENT_MODES.some((m) => m.value === taskInput.paymentMode)
-        ? taskInput.paymentMode
-        : PAYMENT_MODES[0].value,
+      paymentMode: resolvedPaymentMode,
+      advancePercent: resolvedAdvancePercent,
       riskLevel,
       minorFriendly: riskLevel !== RISK_LEVELS.HARMFUL,
       urgent,

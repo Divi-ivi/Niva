@@ -802,7 +802,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Private address organizer task',
       description: 'Sort community book cartons at our apartment library room.',
       category: 'Other',
-      date: '2026-12-28',
+      date: '2027-01-06',
       workMode: 'offline',
       state: 'Karnataka',
       city: 'Bengaluru',
@@ -883,7 +883,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Design 4 warm-toned Canva bakery menu cards',
       description: 'Updated brief with 4 A5 printable cards for our weekend stall.',
       category: 'Design',
-      date: '2026-12-29',
+      date: '2027-01-06',
       workMode: 'offline',
       state: 'Karnataka',
       city: 'Bengaluru',
@@ -938,7 +938,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Arrange community art supplies',
       description: 'Group markers and sketch pads cleanly by color.',
       category: 'Design',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       pay: 450,
     });
@@ -946,7 +946,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Arrange community art supplies',
       description: 'Group markers and sketch pads cleanly by color and box.',
       category: 'Design',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       pay: 500,
     });
@@ -1021,12 +1021,26 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Format inventory pricing sheet',
       description: 'Clean up 80 item SKUs and format prices clearly.',
       category: 'Data Entry',
-      date: '2026-12-29',
+      date: '2027-01-06',
       workMode: 'online',
       pay: 550,
       paymentMode: 'advance_50',
     });
     expect(task.paymentMode).toBe('advance_50');
+
+    const customAdvanceTask = await createTask(poster, {
+      title: 'Format secondary spreadsheet',
+      description: 'Verify custom UPI advance percentage storage cleanly.',
+      category: 'Data Entry',
+      date: '2027-01-06',
+      workMode: 'online',
+      pay: 1000,
+      paymentMode: 'upi',
+      offerAdvance: true,
+      advancePercent: 30,
+    });
+    expect(customAdvanceTask.paymentMode).toBe('upi');
+    expect(customAdvanceTask.advancePercent).toBe(30);
 
     const app = await applyToTask({
       task,
@@ -1120,7 +1134,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Paint canvas sign at home',
       description: 'Create an A2 hand-painted canvas welcome sign from home.',
       category: 'Design',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       hasPhysicalHandoff: true,
       handoffType: 'deliver',
@@ -1138,7 +1152,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Make origami gift boxes from home',
       description: 'Fold 25 pastel gift boxes at home and hand off locally.',
       category: 'Crafts',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       hasPhysicalHandoff: true,
       handoffType: 'deliver',
@@ -1201,7 +1215,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Type chemistry notes from home',
       description: 'Digitize 12 handwritten chemistry pages neatly.',
       category: 'Tutoring',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       hasPhysicalHandoff: true,
       handoffType: 'pickup',
@@ -1234,7 +1248,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Sketch illustrated recipe cards',
       description: 'Create 8 clean illustrated recipe cards in A5 size.',
       category: 'Design',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       pay: 800,
     });
@@ -1341,7 +1355,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Design neighborhood flyer',
       description: 'Create a 1-page printable flyer with event timings.',
       category: 'Design',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       pay: 600,
     });
@@ -1439,7 +1453,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       title: 'Print-ready festival menu PDF',
       description: 'Prepare 2-page PDF menu with clear pricing columns.',
       category: 'Design',
-      date: '2026-12-30',
+      date: '2027-01-06',
       workMode: 'online',
       pay: 700,
       paymentMode: 'advance_50',

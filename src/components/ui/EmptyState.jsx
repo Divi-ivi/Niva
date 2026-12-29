@@ -1,9 +1,9 @@
-export function EmptyState({ title, message, action = null }) {
+export function EmptyState({ title, message = '', action = null }) {
   return (
     <div className="niva-card empty-state">
       <svg
-        width="76"
-        height="64"
+        width="64"
+        height="54"
         viewBox="0 0 76 64"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
@@ -28,9 +28,11 @@ export function EmptyState({ title, message, action = null }) {
         <circle cx="54" cy="18" r="7" fill="#D6C9B8" stroke="#4F6D4B" strokeWidth="2" />
       </svg>
       {title && <h3>{title}</h3>}
-      <p className="text-muted" style={{ maxWidth: '340px' }}>
-        {message}
-      </p>
+      {message && (
+        <p className="text-muted" style={{ maxWidth: '340px' }}>
+          {message}
+        </p>
+      )}
       {action}
     </div>
   );

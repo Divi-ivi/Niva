@@ -28,6 +28,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
   it('renders Landing, Safety, Coming Soon (in footer & /coming-soon), and 404 (*)', () => {
     setupCleanRoute('/');
     expect(screen.getByText('Work that fits your life.')).toBeTruthy();
+    expect(screen.getByText(/niva · Work that fits your life/i)).toBeTruthy();
     expect(screen.getByText('Coming Soon')).toBeTruthy();
     expect(screen.queryByText('Future scope')).toBeNull();
     cleanup();
@@ -109,7 +110,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     expect(
       screen.getByRole('button', { name: /Resend verification email \(60s\)/i }).disabled
     ).toBe(true);
-    expect(screen.getByRole('button', { name: 'Change email / Sign out' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy();
     // Workspace navigation stays hidden while unverified
     expect(screen.queryByRole('link', { name: 'Browse' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'Post gig' })).toBeNull();
@@ -172,20 +173,23 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByText('Browse gigs')).toBeTruthy();
     });
 
-    // Both My Posted Gigs and My Applications are accessible in navigation
-    expect(screen.getByRole('link', { name: 'My Posted Gigs' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'My Applications' })).toBeTruthy();
+    // Both Posted and Applied tabs are accessible in top navigation (Safety & Log out live in Profile / Footer)
+    const header = screen.getByRole('banner');
+    expect(within(header).getByRole('link', { name: 'Posted' })).toBeTruthy();
+    expect(within(header).getByRole('link', { name: 'Applied' })).toBeTruthy();
+    expect(within(header).queryByRole('link', { name: 'Safety' })).toBeNull();
+    expect(within(header).queryByRole('button', { name: 'Log out' })).toBeNull();
 
     await waitFor(() => {
       expect(screen.getByText('Create & review Class 5 Hindi vocabulary flashcards')).toBeTruthy();
     });
 
-    const infoButtons = screen.getAllByRole('button', {
-      name: /Potential risk info for unverified profile/i,
-    });
-    expect(infoButtons.length).toBeGreaterThan(0);
-    fireEvent.click(infoButtons[0]);
-    expect(screen.getByText(/Potential risks \(Unverified\):/i)).toBeTruthy();
+    // Browse cards render icon-only Verified/Unverified icons with tooltips (no text or (i) button)
+    expect(screen.getAllByTitle('Verified email').length).toBeGreaterThan(0);
+    expect(screen.getAllByTitle('Unverified email').length).toBeGreaterThan(0);
+    expect(
+      screen.queryByRole('button', { name: /Potential risk info for unverified profile/i })
+    ).toBeNull();
 
     fireEvent.click(screen.getByText('Create & review Class 5 Hindi vocabulary flashcards'));
     await waitFor(() => {
@@ -223,11 +227,20 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     });
     expect(screen.getByText('Ages 12–14 (Guardian consent)')).toBeTruthy();
     expect(screen.getByText('Unverified')).toBeTruthy();
+    const infoBtn = screen.getByRole('button', {
+      name: /Potential risk info for unverified profile/i,
+    });
+    fireEvent.click(infoBtn);
+    expect(screen.getByText(/Potential risks \(Unverified\):/i)).toBeTruthy();
     expect(screen.getByText('Your gig dashboard')).toBeTruthy();
     expect(screen.getAllByRole('link', { name: 'My Posted Gigs' }).length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'My Applications' }).length).toBeGreaterThan(0);
     expect(screen.queryByText(/Future scope/i)).toBeNull();
     expect(screen.getByText('Coming Soon')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Account' })).toBeNull();
+    expect(screen.getByText(/Private UPI ID:/i)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Safety guide' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Log out' })).toBeTruthy();
   });
 
   it('lets a single account both post gigs and apply to others while hiding Apply on own gigs', async () => {
@@ -260,7 +273,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Clean café patio benches and windows' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
@@ -269,17 +282,17 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     fireEvent.change(screen.getByLabelText('Category'), {
       target: { value: 'Cleaning' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
+    fireEvent.change(screen.getByLabelText('Date'), {
       target: { value: '2027-01-05' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
-    fireEvent.change(screen.getByLabelText(/Work location/i), {
+    fireEvent.change(screen.getByLabelText('Area'), {
       target: { value: 'Indiranagar, near 12th Main' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '450' },
     });
-    fireEvent.change(screen.getByLabelText(/Attach reference photos or files/i), {
+    fireEvent.change(screen.getByLabelText(/Reference photos/i), {
       target: {
         files: [new File(['patio'], 'patio-note.txt', { type: 'text/plain' })],
       },
@@ -368,7 +381,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       ).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Change email / Sign out' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Join niva' })).toBeTruthy();
     });
@@ -430,21 +443,20 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Prepare weekly biology quiz bank' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Compile 30 multiple choice questions either online or at our study center.' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
+    fireEvent.change(screen.getByLabelText('Date'), {
       target: { value: '2027-01-03' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '600' },
     });
 
     fireEvent.click(screen.getByRole('button', { name: 'Either' }));
-    expect(screen.getByText(/Can be done over a call or in person/i)).toBeTruthy();
 
     // Clears prefilled profile state/city to test required inline validation
     fireEvent.change(screen.getByLabelText(/State/i), { target: { value: '' } });
@@ -454,7 +466,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
 
     // Switching back to Online hides & clears location without validation errors
     fireEvent.click(screen.getByRole('button', { name: 'Online' }));
-    expect(screen.queryByLabelText(/Work location/i)).toBeNull();
+    expect(screen.queryByLabelText('Area')).toBeNull();
 
     // Switch back to Either and fill Rajasthan -> Kota -> Talwandi
     fireEvent.click(screen.getByRole('button', { name: 'Either' }));
@@ -464,11 +476,11 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     fireEvent.change(screen.getByLabelText(/City/i), {
       target: { value: 'Kota' },
     });
-    fireEvent.change(screen.getByLabelText(/Work location/i), {
+    fireEvent.change(screen.getByLabelText('Area'), {
       target: { value: 'Talwandi, near City Mall' },
     });
     fireEvent.click(screen.getByLabelText(/No experience needed/i));
-    fireEvent.click(screen.getByLabelText(/Urgent \/ needed today/i));
+    fireEvent.click(screen.getByLabelText(/Urgent today/i));
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
 
     await waitFor(() => {
@@ -551,8 +563,8 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     fireEvent.click(pay500);
     expect(pay500.getAttribute('aria-pressed')).toBe('true');
 
-    // 4. Urgency / Timing pills (Urgent vs Delayed / Flexible)
-    const flexibleBtn = drawer.getByRole('button', { name: 'Delayed / Flexible' });
+    // 4. Timing pills (Urgent vs Flexible)
+    const flexibleBtn = drawer.getByRole('button', { name: 'Flexible' });
     const urgentBtn = drawer.getByRole('button', { name: 'Urgent' });
     fireEvent.click(flexibleBtn);
     expect(flexibleBtn.getAttribute('aria-pressed')).toBe('true');
@@ -560,11 +572,11 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     expect(urgentBtn.getAttribute('aria-pressed')).toBe('true');
     expect(flexibleBtn.getAttribute('aria-pressed')).toBe('false');
 
-    // 5. Experience pills (0 experience / No experience needed vs Experience required)
+    // 5. Experience pills (Beginner vs Experienced)
     const noExpBtn = drawer.getByRole('button', {
-      name: '0 experience / No experience needed',
+      name: 'Beginner',
     });
-    expect(drawer.getByRole('button', { name: 'Experience required' })).toBeTruthy();
+    expect(drawer.getByRole('button', { name: 'Experienced' })).toBeTruthy();
     fireEvent.click(noExpBtn);
     expect(noExpBtn.getAttribute('aria-pressed')).toBe('true');
 
@@ -657,12 +669,12 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByText('Prepare weekly biology quiz bank')).toBeTruthy();
     });
 
-    // Profile links Saved Gigs (1) directly to My Applications -> Saved tab
+    // Profile links Saved gigs (1) directly from My Applications card to My Applications -> Saved tab (no separate Saved Gigs card)
     cleanup();
     setupCleanRoute('/profile/user_worker_ananya');
     await waitFor(() => {
-      expect(screen.getByText('Saved Gigs')).toBeTruthy();
-      expect(screen.getByRole('link', { name: /Saved Gigs \(1\)/i })).toBeTruthy();
+      expect(screen.queryByText('Saved Gigs')).toBeNull();
+      expect(screen.getByRole('link', { name: /Saved gigs \(1\)/i })).toBeTruthy();
     });
 
     // My Applications hosts Applied | Saved tabs; own bookmarked gig can be removed -> empty state with Browse gigs
@@ -725,7 +737,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Catalog neighborhood magazine shelf' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
@@ -734,8 +746,8 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     fireEvent.change(screen.getByLabelText('Category'), {
       target: { value: 'Other' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
-      target: { value: '2026-12-27' },
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: '2027-01-06' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
     fireEvent.change(screen.getByLabelText(/State/i), {
@@ -744,13 +756,13 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     fireEvent.change(screen.getByLabelText(/City/i), {
       target: { value: 'Bengaluru' },
     });
-    fireEvent.change(screen.getByLabelText(/Work location/i), {
+    fireEvent.change(screen.getByLabelText('Area'), {
       target: { value: 'Indiranagar 12th Main' },
     });
     fireEvent.change(screen.getByLabelText(/Exact address/i), {
       target: { value: 'Flat 4B, Lotus Enclave, Gate 2' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '500' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
@@ -768,10 +780,14 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByText('Catalog neighborhood magazine shelf')).toBeTruthy();
     });
 
+    expect(screen.getAllByText('12+').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Safe 12+ · Guidance')).toBeNull();
     expect(screen.queryByText('Flat 4B, Lotus Enclave, Gate 2')).toBeNull();
-    expect(
-      screen.getAllByText('Exact address revealed after acceptance.').length
-    ).toBeGreaterThan(0);
+    // Browse cards omit exact-address note while keeping all 4 action icons (Share, WhatsApp, Report, Save)
+    expect(screen.queryByText('Exact address revealed after acceptance.')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Share gig' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('link', { name: 'Share to WhatsApp' }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: 'Save gig' }).length).toBeGreaterThan(0);
 
     // Report gig modal directly from Browse card
     const reportBtns = screen.getAllByRole('button', { name: 'Report gig' });
@@ -791,7 +807,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       ).toBeGreaterThan(0);
     });
 
-    // 3. Open Gig Detail: private exactAddress stays hidden pre-acceptance, terracotta guardian notice visible, attach 1 similar past gig
+    // 3. Open Gig Detail: private exactAddress stays hidden pre-acceptance, exact-address note & guardian notice visible
     fireEvent.click(screen.getByText('Catalog neighborhood magazine shelf'));
     await waitFor(() => {
       expect(
@@ -800,6 +816,8 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
         ).length
       ).toBeGreaterThan(0);
     });
+    expect(screen.getAllByText('12+').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Safe 12+ · Guidance')).toBeNull();
     expect(screen.queryByText('Flat 4B, Lotus Enclave, Gate 2')).toBeNull();
     expect(screen.getByText('Exact address revealed after acceptance.')).toBeTruthy();
 
@@ -932,7 +950,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByRole('tab', { name: /Open/i })).toBeTruthy();
       expect(screen.getByRole('tab', { name: /Assigned/i })).toBeTruthy();
-      expect(screen.getByRole('tab', { name: /Paused \/ Closed/i })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /Closed/i })).toBeTruthy();
       expect(screen.getByRole('tab', { name: /Completed/i })).toBeTruthy();
       expect(screen.getByText('3 new applicants')).toBeTruthy();
     });
@@ -943,7 +961,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Edit gig' })).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '950' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
@@ -952,22 +970,22 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getAllByText('₹950').length).toBeGreaterThan(0);
     });
 
-    // Pause / Close -> moves to Paused / Closed tab -> Reopen brings back to Open
-    const pauseButtons = screen.getAllByRole('button', { name: 'Pause / Close' });
+    // Close -> moves to Closed tab -> Reopen brings back to Open
+    const pauseButtons = screen.getAllByRole('button', { name: 'Close' });
     fireEvent.click(pauseButtons[0]);
     await waitFor(() => {
       expect(screen.getByText(/Gig paused and hidden from public Browse Gigs\./i)).toBeTruthy();
-      expect(screen.getByRole('tab', { name: /Paused \/ Closed \(1\)/i })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /Closed \(1\)/i })).toBeTruthy();
     });
 
-    fireEvent.click(screen.getByRole('tab', { name: /Paused \/ Closed \(1\)/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /Closed \(1\)/i }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Reopen' })).toBeTruthy();
     });
     fireEvent.click(screen.getByRole('button', { name: 'Reopen' }));
     await waitFor(() => {
       expect(screen.getByText(/Gig reopened and visible on Browse Gigs\./i)).toBeTruthy();
-      expect(screen.getByRole('tab', { name: /Paused \/ Closed \(0\)/i })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /Closed \(0\)/i })).toBeTruthy();
     });
 
     // Switch back to Open -> Duplicate gig opens pre-filled draft and creates a fresh Open gig
@@ -979,7 +997,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Duplicate gig' })).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Recurring weekly community helper' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
@@ -1111,21 +1129,24 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByRole('group', { name: 'Payment mode' })).toBeTruthy();
     });
     expect(
-      screen.getByRole('button', { name: 'UPI after completion' }).getAttribute('aria-pressed')
+      screen.getByRole('button', { name: 'UPI' }).getAttribute('aria-pressed')
     ).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: '50% advance' }));
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    expect(screen.queryByRole('button', { name: 'UPI after completion' })).toBeNull();
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Create flyer price tag cards' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Design 10 small Canva product tags with clean typography.' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
-      target: { value: '2026-12-30' },
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: '2027-01-06' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '500' },
     });
+    fireEvent.click(screen.getByLabelText(/Offer advance payment/i));
+    expect(screen.getByLabelText('Advance %').value).toBe('50');
+    expect(screen.getByText('₹250 advance')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
     await waitFor(() => {
       expect(screen.getByText('Create flyer price tag cards')).toBeTruthy();
@@ -1141,7 +1162,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     });
     fireEvent.click(screen.getByText('Create flyer price tag cards'));
     await waitFor(() => {
-      expect(screen.getByText(/50% advance/i)).toBeTruthy();
+      expect(screen.getByText(/UPI · 50% advance/i)).toBeTruthy();
     });
     fireEvent.change(screen.getByLabelText('Short intro note'), {
       target: { value: 'Happy to create clean flyer tags today!' },
@@ -1256,7 +1277,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
 
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Paint watercolor event poster' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
@@ -1264,13 +1285,13 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
         value: 'Hand-paint an A3 watercolor welcome board at home for our stall.',
       },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
-      target: { value: '2026-12-30' },
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: '2027-01-06' },
     });
 
     // Online is selected by default; toggle physical handoff ON
     const handoffCheckbox = screen.getByLabelText(
-      /Involves a physical item \(pickup or delivery\)/i
+      /Includes pickup or delivery/i
     );
     fireEvent.click(handoffCheckbox);
 
@@ -1288,13 +1309,13 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     fireEvent.change(screen.getByLabelText(/^City/i), {
       target: { value: 'Kota' },
     });
-    fireEvent.change(screen.getByLabelText(/Work location/i), {
+    fireEvent.change(screen.getByLabelText('Area'), {
       target: { value: 'Talwandi, near City Mall' },
     });
     fireEvent.change(screen.getByLabelText(/Exact address/i), {
       target: { value: 'House 77, Mahaveer Nagar' },
     });
-    fireEvent.change(screen.getByLabelText(/Amount \(INR/i), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '450' },
     });
 
@@ -1321,7 +1342,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       ).toBeTruthy();
     });
     const drawer = screen.getByRole('dialog', { name: 'Filter gigs' });
-    fireEvent.click(within(drawer).getByRole('button', { name: 'Pickup / Delivery' }));
+    fireEvent.click(within(drawer).getByRole('checkbox', { name: /Physical handoff/i }));
     fireEvent.click(within(drawer).getByRole('button', { name: 'Apply Filters' }));
 
     await waitFor(() => {
@@ -1368,16 +1389,16 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Organize digital recipe PDF' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Format 15 family recipes into one neat PDF.' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
-      target: { value: '2026-12-30' },
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: '2027-01-06' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '500' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
@@ -1537,16 +1558,16 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Illustrate kids bookmark set' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Draw 4 woodland character bookmarks in bright colors.' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
-      target: { value: '2026-12-30' },
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: '2027-01-06' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '600' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
@@ -1718,19 +1739,19 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Edit event invitation PDF' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Adjust fonts and RSVP details on an invitation flyer.' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
-      target: { value: '2026-12-30' },
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: '2027-01-06' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '500' },
     });
-    fireEvent.click(screen.getByRole('button', { name: '50% advance' }));
+    fireEvent.click(screen.getByLabelText(/Offer advance payment/i));
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
     await waitFor(() => {
       expect(screen.getByText('Edit event invitation PDF')).toBeTruthy();
@@ -1896,7 +1917,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     setupCleanRoute('/profile/user_worker_ananya');
     await waitFor(() => {
       expect(
-        screen.getByRole('tab', { name: /Portfolio \/ Past Work/i })
+        screen.getByRole('tab', { name: /Past Work/i })
       ).toBeTruthy();
       expect(screen.getByText('Verified on Niva')).toBeTruthy();
     });
@@ -1953,16 +1974,16 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
     });
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Expired December booth prep' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Fold table standees for December weekend event.' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
+    fireEvent.change(screen.getByLabelText('Date'), {
       target: { value: '2026-12-20' },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '400' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Post gig' }));
@@ -1998,19 +2019,19 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       nowDate.getMonth() + 1
     ).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
 
-    fireEvent.change(screen.getByLabelText('Gig title'), {
+    fireEvent.change(screen.getByLabelText('Title'), {
       target: { value: 'Create pastel gift box tags' },
     });
     fireEvent.change(screen.getByLabelText('Description'), {
       target: { value: 'Design 12 printable thank-you tags for boxes.' },
     });
-    fireEvent.change(screen.getByLabelText('Preferred gig date'), {
+    fireEvent.change(screen.getByLabelText('Date'), {
       target: { value: '2027-01-05' },
     });
-    fireEvent.change(screen.getByLabelText(/Completion deadline \/ due date/i), {
+    fireEvent.change(screen.getByLabelText(/Due date/i), {
       target: { value: todayStr },
     });
-    fireEvent.change(screen.getByLabelText('Amount (INR ₹)'), {
+    fireEvent.change(screen.getByLabelText('Amount (₹)'), {
       target: { value: '500' },
     });
     fireEvent.change(screen.getByLabelText(/Invite a saved worker/i), {
@@ -2135,12 +2156,12 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       ).toBe(true);
     });
 
-    // Submit Proof / Appeal -> banner flips to "Proof submitted — under admin review"
+    // Submit Appeal -> banner flips to "Proof submitted — under admin review"
     fireEvent.click(
-      screen.getByRole('button', { name: 'Submit Proof / Appeal' })
+      screen.getByRole('button', { name: 'Submit Appeal' })
     );
     const appealDialog = await screen.findByRole('dialog', {
-      name: 'Submit Proof / Appeal',
+      name: 'Submit Appeal',
     });
     fireEvent.change(within(appealDialog).getByLabelText(/Short explanation/i), {
       target: { value: 'Uploaded chat confirmation and finished files.' },
@@ -2176,10 +2197,10 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Admin Moderation Queue' })
+        screen.getByRole('heading', { name: 'Moderation' })
       ).toBeTruthy();
-      expect(screen.getByRole('tab', { name: /Needs Action \(2\)/i })).toBeTruthy();
-      expect(screen.getByRole('tab', { name: /Open Disputes/i })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /Pending \(2\)/i })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /Disputes/i })).toBeTruthy();
       expect(screen.getByRole('tab', { name: /Resolved/i })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Restore Gig' })).toBeTruthy();
       expect(
@@ -2189,7 +2210,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Restore Gig' }));
     await waitFor(() => {
-      expect(screen.getByRole('tab', { name: /Needs Action \(1\)/i })).toBeTruthy();
+      expect(screen.getByRole('tab', { name: /Pending \(1\)/i })).toBeTruthy();
     });
 
     fireEvent.click(screen.getByRole('button', { name: /Approve & Restore/i }));

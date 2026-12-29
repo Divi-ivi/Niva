@@ -2,7 +2,23 @@ import { Info, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useState } from 'react';
 import { Badge } from '../ui/Badge';
 
-export function VerifiedBadge({ showDemoHint = false }) {
+export function VerifiedBadge({
+  showDemoHint = false,
+  iconOnly = false,
+  iconSize = 15,
+}) {
+  if (iconOnly) {
+    return (
+      <span
+        className="trust-icon trust-icon--verified"
+        title="Verified email"
+        aria-label="Verified email"
+      >
+        <ShieldCheck size={iconSize} strokeWidth={2.2} aria-hidden="true" />
+      </span>
+    );
+  }
+
   return (
     <Badge
       variant="verified"
@@ -15,8 +31,20 @@ export function VerifiedBadge({ showDemoHint = false }) {
   );
 }
 
-export function UnverifiedBadge({ stopLinkNavigation = false }) {
+export function UnverifiedBadge({ stopLinkNavigation = false, iconOnly = false }) {
   const [open, setOpen] = useState(false);
+
+  if (iconOnly) {
+    return (
+      <span
+        className="trust-icon trust-icon--unverified"
+        title="Unverified email"
+        aria-label="Unverified email"
+      >
+        <ShieldAlert size={15} strokeWidth={2.2} aria-hidden="true" />
+      </span>
+    );
+  }
 
   function handleToggle(e) {
     if (stopLinkNavigation) {
@@ -73,9 +101,15 @@ export function ProfileTrustBadge({
   verified = false,
   showDemoHint = false,
   stopLinkNavigation = false,
+  iconOnly = false,
 }) {
   if (verified) {
-    return <VerifiedBadge showDemoHint={showDemoHint} />;
+    return <VerifiedBadge showDemoHint={showDemoHint} iconOnly={iconOnly} />;
   }
-  return <UnverifiedBadge stopLinkNavigation={stopLinkNavigation} />;
+  return (
+    <UnverifiedBadge
+      stopLinkNavigation={stopLinkNavigation}
+      iconOnly={iconOnly}
+    />
+  );
 }

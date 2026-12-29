@@ -21,12 +21,11 @@ export function Safety() {
         <div className="safety-callout stack-sm">
           <div className="row-wrap">
             <ShieldCheck size={20} strokeWidth={2} color="#7D2E2E" />
-            <strong>Important MVP Notice</strong>
+            <strong>Safety Reminder</strong>
           </div>
           <p className="text-small">
-            Accounts require email link verification via Firebase Auth before browsing,
-            posting, or applying to gigs, while gig payments remain simulated in this
-            MVP. Never share bank passwords or sensitive personal IDs with anyone.
+            Accounts require email verification before browsing, posting, or applying
+            to gigs. Never share bank passwords or sensitive personal IDs with anyone.
           </p>
         </div>
 
@@ -55,13 +54,13 @@ export function Safety() {
             </div>
           </div>
           <p>
-            Members verify their email address via Firebase Auth confirmation links to
-            unlock gig access and earn a <strong>Verified</strong> badge. Unverified
-            profiles display an <strong>Unverified</strong> badge with an{' '}
-            <strong>i</strong> risk button highlighting higher risk of unconfirmed
-            contact or no-shows. Email verification does <strong>not</strong> imply
-            government ID checks or criminal background screening. Always review ratings,
-            bio details, and past reviews before committing to an offline gig.
+            Members verify their email address to unlock gig access and earn a{' '}
+            <strong>Verified</strong> badge. Unverified profiles display an{' '}
+            <strong>Unverified</strong> badge with an <strong>i</strong> risk button
+            highlighting higher risk of unconfirmed contact or no-shows. Email
+            verification does <strong>not</strong> imply government ID checks or
+            criminal background screening. Always review ratings, bio details, and past
+            reviews before committing to an offline gig.
           </p>
         </Card>
 
@@ -85,13 +84,13 @@ export function Safety() {
           </div>
           <p>
             Every gig detail page and user profile includes a{' '}
-            <strong>Report / Block</strong> menu. Blocking someone hides their gigs,
+            <strong>Report</strong> menu. Blocking someone hides their gigs,
             applications, and profile from your lists—and hides you from theirs
-            immediately. Reports are saved for manual review.
+            immediately. Reports are saved for review.
           </p>
           <div className="row-wrap text-small text-muted">
             <Flag size={16} strokeWidth={2} color="#7D2E2E" />
-            <span>Look for the “Report / Block” button on any gig or profile.</span>
+            <span>Look for the “Report” button on any gig or profile.</span>
           </div>
         </Card>
 
@@ -127,7 +126,7 @@ export function Safety() {
             </li>
             <li>
               <strong>Ages 12–14:</strong> Guardian guidance is required even on{' '}
-              <strong>non-harm</strong> work. Tasks involving cooking, baking/heat,
+              <strong>non-harm</strong> work. Tasks involving cooking, baking,
               electrical equipment, or possibly harmful effort are strictly blocked.
             </li>
             <li>

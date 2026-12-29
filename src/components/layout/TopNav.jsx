@@ -1,19 +1,12 @@
-import { LogOut, Shield } from 'lucide-react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { isAdminUser } from '../../utils/admin';
 import { Logo } from '../ui/Logo';
 import { NotificationBell } from './NotificationBell';
 
 export function TopNav() {
-  const { user, logout } = useAuth();
-  const navigate = useNavigate();
+  const { user } = useAuth();
   const isVerifiedUser = Boolean(user?.emailVerified);
-
-  async function handleLogout() {
-    await logout();
-    navigate('/');
-  }
 
   const navClass = ({ isActive }) =>
     `top-nav__link ${isActive ? 'top-nav__link--active' : ''}`.trim();
@@ -64,10 +57,10 @@ export function TopNav() {
                     Post gig
                   </NavLink>
                   <NavLink to="/my-tasks" className={navClass}>
-                    My Posted Gigs
+                    Posted
                   </NavLink>
                   <NavLink to="/my-applications" className={navClass}>
-                    My Applications
+                    Applied
                   </NavLink>
                   <NavLink to={`/profile/${user.uid}`} className={navClass}>
                     Profile
@@ -83,36 +76,9 @@ export function TopNav() {
                   Verify email
                 </NavLink>
               )}
-              <NavLink to="/safety" className={navClass}>
-                Safety
-              </NavLink>
-              <button
-                type="button"
-                className="top-nav__link"
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}
-                onClick={handleLogout}
-              >
-                <LogOut size={20} strokeWidth={2} />
-                Log out
-              </button>
             </nav>
 
             {isVerifiedUser && <NotificationBell />}
-
-            <div className="top-nav__mobile-guest">
-              <Link to="/safety" className="top-nav__link" aria-label="Safety guide">
-                <Shield size={20} strokeWidth={2} />
-              </Link>
-              <button
-                type="button"
-                className="top-nav__link"
-                style={{ border: 'none', background: 'transparent', cursor: 'pointer' }}
-                onClick={handleLogout}
-                aria-label="Log out"
-              >
-                <LogOut size={20} strokeWidth={2} />
-              </button>
-            </div>
           </div>
         )}
       </div>

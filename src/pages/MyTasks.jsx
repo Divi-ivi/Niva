@@ -50,7 +50,7 @@ const PAUSED_OR_CLOSED_GROUP = 'paused_closed';
 const TABS = [
   { key: TASK_STATUSES.OPEN, label: 'Open' },
   { key: TASK_STATUSES.ASSIGNED, label: 'Assigned' },
-  { key: PAUSED_OR_CLOSED_GROUP, label: 'Paused / Closed' },
+  { key: PAUSED_OR_CLOSED_GROUP, label: 'Closed' },
   { key: TASK_STATUSES.COMPLETED, label: 'Completed' },
 ];
 
@@ -175,25 +175,14 @@ export function MyTasks() {
     <PageShell>
       <div className="stack-lg">
         <div className="row-between" style={{ flexWrap: 'wrap' }}>
-          <div className="stack-sm" style={{ gap: '4px' }}>
-            <h1>My Posted Gigs</h1>
-            <p className="text-muted">
-              Manage applicants, edit or pause listings, duplicate recurring tasks, and
-              mark gigs completed.
-            </p>
-          </div>
+          <h1>My Posted Gigs</h1>
           <Link to="/tasks/new" className="niva-btn niva-btn--primary niva-btn--sm">
             <Plus size={20} strokeWidth={2} />
             <span>Post gig</span>
           </Link>
         </div>
 
-        <div className="notice notice--info text-small">
-          Pay helpers directly via UPI or Cash, then use two-way confirmation to keep
-          a clean record.
-        </div>
-
-        <div className="tabs" role="tablist" aria-label="Task status tabs">
+        <div className="tabs" role="tablist" aria-label="Gig status tabs">
           {TABS.map((tab) => (
             <Chip
               key={tab.key}
@@ -216,11 +205,10 @@ export function MyTasks() {
         )}
 
         {loading ? (
-          <p className="text-muted">Loading your tasks…</p>
+          <p className="text-muted">Loading your gigs…</p>
         ) : tasks.length === 0 ? (
           <EmptyState
             title="No posted gigs yet"
-            message="Share a short-term task or neighborhood gig to start receiving applications."
             action={
               <Link to="/tasks/new" className="niva-btn niva-btn--primary">
                 Post your first gig
@@ -231,15 +219,8 @@ export function MyTasks() {
           <EmptyState
             title={
               activeTab === PAUSED_OR_CLOSED_GROUP
-                ? 'No paused or closed gigs'
-                : `No ${activeTab} tasks`
-            }
-            message={
-              activeTab === TASK_STATUSES.OPEN
-                ? 'Post a short-term gig whenever you need a hand.'
-                : activeTab === PAUSED_OR_CLOSED_GROUP
-                ? 'Gigs you pause or close are hidden from Browse and appear here.'
-                : `You have no ${activeTab} gigs right now.`
+                ? 'No closed gigs'
+                : `No ${activeTab} gigs`
             }
             action={
               activeTab === TASK_STATUSES.OPEN ? (
@@ -299,13 +280,6 @@ export function MyTasks() {
                           {pendingCount === 1 ? 'new applicant' : 'new applicants'}
                         </Badge>
                       )}
-                      {task.status === TASK_STATUSES.COMPLETED &&
-                        (task.acceptedApplication?.paymentStatus ===
-                          'confirmed_received' ||
-                          task.paymentStatus === 'confirmed_received' ||
-                          task.paymentStatus === 'simulated_paid') && (
-                          <Badge variant="confirmed">Paid ✓</Badge>
-                        )}
                       {task.acceptedApplication?.hasDispute && (
                         <Badge variant="dispute">Issue reported — under review</Badge>
                       )}
@@ -362,81 +336,122 @@ export function MyTasks() {
                     )}
 
                   {/* Quick Poster Actions */}
-                  <div className="row-wrap" style={{ marginTop: 'auto', gap: '8px' }}>
-                    <Link
-                      to={`/my-tasks/${task.id}/applicants`}
-                      className="niva-btn niva-btn--outline niva-btn--sm"
-                    >
-                      <Users size={16} strokeWidth={2} />
-                      <span>
-                        View applicants ({task.applicantCount || 0})
-                      </span>
-                    </Link>
-
-                    <Link
-                      to={`/tasks/${task.id}/edit`}
-                      className="niva-btn niva-btn--soft niva-btn--sm"
-                    >
-                      <Edit3 size={16} strokeWidth={2} />
-                      <span>Edit</span>
-                    </Link>
-
-                    {task.status === TASK_STATUSES.OPEN && (
-                      <Button
-                        variant="soft"
-                        size="sm"
-                        loading={busyId === task.id}
-                        onClick={() => handleTogglePause(task)}
+                  <div className="mytasks-actions">
+                    <div className="mytasks-actions__primary">
+                      <Link
+                        to={`/my-tasks/${task.id}/applicants`}
+                        className="niva-btn niva-btn--outline niva-btn--sm mytasks-compact-btn"
                       >
-                        <PauseCircle size={16} strokeWidth={2} />
-                        <span>Pause / Close</span>
-                      </Button>
-                    )}
+                        <Users size={15} strokeWidth={2} />
+                        <span>
+                          View applicants ({task.applicantCount || 0})
+                        </span>
+                      </Link>
 
-                    {pausedOrClosed && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        loading={busyId === task.id}
-                        onClick={() => handleTogglePause(task)}
-                      >
-                        <PlayCircle size={16} strokeWidth={2} />
-                        <span>Reopen</span>
-                      </Button>
-                    )}
+                      <div className="mytasks-actions__right">
+                        {task.status === TASK_STATUSES.OPEN && expired && (
+                          <Link
+                            to={`/tasks/new?duplicate=${task.id}`}
+                            className="niva-btn niva-btn--primary niva-btn--sm mytasks-compact-btn"
+                          >
+                            <RotateCcw size={15} strokeWidth={2} />
+                            <span>Repost</span>
+                          </Link>
+                        )}
 
-                    <Link
-                      to={`/tasks/new?duplicate=${task.id}`}
-                      className={`niva-btn niva-btn--sm ${
-                        expired ? 'niva-btn--primary' : 'niva-btn--ghost'
-                      }`}
-                    >
-                      {expired ? (
-                        <RotateCcw size={16} strokeWidth={2} />
-                      ) : (
-                        <Copy size={16} strokeWidth={2} />
-                      )}
-                      <span>{expired ? 'Repost' : 'Duplicate gig'}</span>
-                    </Link>
-
-                    {task.status === TASK_STATUSES.ASSIGNED && (
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        loading={busyId === task.id}
-                        onClick={() => handleComplete(task.id)}
-                      >
-                        <CheckCircle2 size={16} strokeWidth={2} />
-                        <span>Mark as Completed</span>
-                      </Button>
-                    )}
-
-                    {task.status === TASK_STATUSES.COMPLETED &&
-                      acceptedWorkerId && (
-                        <>
+                        {task.status === TASK_STATUSES.OPEN && (
                           <Button
-                            variant={isWorkerSaved ? 'primary' : 'outline'}
+                            variant="soft"
                             size="sm"
+                            className="mytasks-compact-btn"
+                            loading={busyId === task.id}
+                            onClick={() => handleTogglePause(task)}
+                          >
+                            <PauseCircle size={15} strokeWidth={2} />
+                            <span>Close</span>
+                          </Button>
+                        )}
+
+                        {pausedOrClosed && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            className="mytasks-compact-btn"
+                            loading={busyId === task.id}
+                            onClick={() => handleTogglePause(task)}
+                          >
+                            <PlayCircle size={15} strokeWidth={2} />
+                            <span>Reopen</span>
+                          </Button>
+                        )}
+
+                        {task.status === TASK_STATUSES.ASSIGNED && (
+                          <Button
+                            variant="primary"
+                            size="sm"
+                            className="mytasks-compact-btn"
+                            loading={busyId === task.id}
+                            onClick={() => handleComplete(task.id)}
+                          >
+                            <CheckCircle2 size={15} strokeWidth={2} />
+                            <span>Mark as Completed</span>
+                          </Button>
+                        )}
+
+                        {task.status === TASK_STATUSES.COMPLETED &&
+                          acceptedWorkerId && (
+                            <>
+                              <Link
+                                to={`/tasks/new?duplicate=${task.id}&invite=${acceptedWorkerId}`}
+                                className="niva-btn niva-btn--soft niva-btn--sm mytasks-compact-btn"
+                              >
+                                <Copy size={15} strokeWidth={2} />
+                                <span>Hire again</span>
+                              </Link>
+                              {reviewedMap[task.id] ? (
+                                <Badge variant="completed">Reviewed</Badge>
+                              ) : (
+                                <Button
+                                  variant="primary"
+                                  size="sm"
+                                  className="mytasks-compact-btn"
+                                  onClick={() => openReviewModal(task)}
+                                >
+                                  <Star size={15} strokeWidth={2} />
+                                  <span>Leave a review</span>
+                                </Button>
+                              )}
+                            </>
+                          )}
+                      </div>
+                    </div>
+
+                    <div className="mytasks-actions__utils">
+                      <Link
+                        to={`/tasks/${task.id}/edit`}
+                        className="mytasks-util-link"
+                      >
+                        <Edit3 size={14} strokeWidth={2} />
+                        <span>Edit</span>
+                      </Link>
+
+                      {!(task.status === TASK_STATUSES.OPEN && expired) && (
+                        <Link
+                          to={`/tasks/new?duplicate=${task.id}`}
+                          className="mytasks-util-link"
+                        >
+                          <Copy size={14} strokeWidth={2} />
+                          <span>Duplicate gig</span>
+                        </Link>
+                      )}
+
+                      {task.status === TASK_STATUSES.COMPLETED &&
+                        acceptedWorkerId && (
+                          <button
+                            type="button"
+                            className={`mytasks-util-link ${
+                              isWorkerSaved ? 'mytasks-util-link--saved' : ''
+                            }`}
                             aria-pressed={isWorkerSaved}
                             onClick={() =>
                               toggleSaveWorker({
@@ -448,38 +463,16 @@ export function MyTasks() {
                             }
                           >
                             <Bookmark
-                              size={16}
+                              size={14}
                               strokeWidth={2}
                               fill={isWorkerSaved ? 'currentColor' : 'none'}
                             />
                             <span>
                               {isWorkerSaved ? 'Saved worker' : 'Save worker'}
                             </span>
-                          </Button>
-                          <Link
-                            to={`/tasks/new?duplicate=${task.id}&invite=${acceptedWorkerId}`}
-                            className="niva-btn niva-btn--soft niva-btn--sm"
-                          >
-                            <Copy size={16} strokeWidth={2} />
-                            <span>Hire again</span>
-                          </Link>
-                        </>
-                      )}
-
-                    {task.status === TASK_STATUSES.COMPLETED &&
-                      task.acceptedWorkerId &&
-                      (reviewedMap[task.id] ? (
-                        <Badge variant="completed">Reviewed</Badge>
-                      ) : (
-                        <Button
-                          variant="primary"
-                          size="sm"
-                          onClick={() => openReviewModal(task)}
-                        >
-                          <Star size={16} strokeWidth={2} />
-                          <span>Leave a review</span>
-                        </Button>
-                      ))}
+                          </button>
+                        )}
+                    </div>
                   </div>
                 </Card>
               );

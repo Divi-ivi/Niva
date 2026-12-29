@@ -25,7 +25,7 @@ export function VerifyPhone() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState(
     justSignedUp
-      ? 'We sent a verification link to your email address. Click the link in your inbox (check Spam/Junk too), then return here.'
+      ? 'We sent a verification link to your email address. Click the link in your inbox (check Spam too), then return here.'
       : ''
   );
 
@@ -73,7 +73,7 @@ export function VerifyPhone() {
       }
       setCooldown(60);
       setNotice(
-        `Verification link re-sent to ${targetEmail}. Check your inbox and Spam/Junk folder.`
+        `Verification link re-sent to ${targetEmail}. Check your inbox and Spam folder.`
       );
     } catch (err) {
       setError(err.message || 'Could not resend verification email.');
@@ -194,14 +194,14 @@ export function VerifyPhone() {
                   disabled={checking || resending || signingOut}
                   onClick={handleChangeEmailOrSignOut}
                 >
-                  Change email / Sign out
+                  Sign out
                 </button>
               </div>
 
               {isDemoMode && (
                 <div className="notice notice--info stack-sm" style={{ flexDirection: 'column' }}>
                   <span className="text-small">
-                    Local preview mode (Firebase env vars not set):
+                    Local preview mode:
                   </span>
                   <Button
                     variant="outline"

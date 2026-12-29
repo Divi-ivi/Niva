@@ -13,27 +13,27 @@ export function FutureScope() {
   const items = [
     {
       icon: Wallet,
-      title: 'In-app UPI & escrow payments',
-      current: 'Currently simulated only (“Mark paid (simulated)”).',
-      next: 'Hold gig funds safely when an applicant is accepted and release to the worker on completion.',
+      title: 'Escrow & instant payouts',
+      current: 'Direct UPI and Cash payments with two-way confirmation are live.',
+      next: 'Optional held funds released automatically when a gig is marked completed.',
     },
     {
       icon: MessageSquare,
-      title: 'Live in-app chat',
-      current: 'Currently no messaging tab in the MVP.',
-      next: 'Moderated task threads between the poster and accepted worker with guardian CC options for minors.',
+      title: 'Voice notes & guardian chat options',
+      current: '1-to-1 text and photo chat unlocks once an applicant is accepted.',
+      next: 'Voice updates inside chat and optional guardian oversight threads for young earners.',
     },
     {
       icon: ShieldCheck,
-      title: 'Real SMS OTP & ID verification',
-      current: 'Email verification is active via Firebase Auth; phone SMS OTP is not yet integrated.',
-      next: 'Real SMS OTP delivery and optional Aadhaar/DigiLocker verification for higher trust.',
+      title: 'Phone SMS & ID verification',
+      current: 'Email verification is active on every account.',
+      next: 'SMS verification and optional government ID badges for higher trust.',
     },
     {
       icon: BarChart3,
-      title: 'Admin moderation & analytics dashboard',
-      current: 'Reports are currently reviewed manually in Firebase Console.',
-      next: 'Dedicated moderation queue, auto-flagging rules, and local earnings metrics.',
+      title: 'Earnings insights & trust analytics',
+      current: 'Automated report guardrails, disputes, appeals, and moderation are live.',
+      next: 'Detailed local earnings summaries and proactive safety insights.',
     },
   ];
 
@@ -46,8 +46,7 @@ export function FutureScope() {
           </Badge>
           <h1>Coming Soon</h1>
           <p className="text-muted">
-            Features intentionally kept out of the solo MVP so the core hiring and
-            earning loop stays fast, clear, and reliable.
+            Upcoming improvements planned for future releases of Niva.
           </p>
         </div>
 

@@ -69,14 +69,14 @@ export function AppealModal({
       className="drawer-backdrop"
       role="dialog"
       aria-modal="true"
-      aria-label="Submit Proof / Appeal"
+      aria-label="Submit Appeal"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose?.();
       }}
     >
       <form className="drawer-panel stack-md" onSubmit={handleSubmit}>
         <div className="row-between">
-          <h2>Submit Proof / Appeal</h2>
+          <h2>Submit Appeal</h2>
           <button
             type="button"
             className="niva-btn niva-btn--ghost niva-btn--sm"

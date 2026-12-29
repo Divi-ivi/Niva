@@ -79,7 +79,7 @@ export function RestrictedAppealBanner() {
               size="sm"
               onClick={() => setModalOpen(true)}
             >
-              Submit Proof / Appeal
+              Submit Appeal
             </Button>
           </div>
         )}

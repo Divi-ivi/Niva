@@ -11,7 +11,6 @@ import {
   Phone,
   Plus,
   Search,
-  Shield,
   Trash2,
   X,
 } from 'lucide-react';
@@ -226,21 +225,61 @@ export function ProfileView() {
           <>
             {isOwnProfile && <RestrictedAppealBanner />}
 
-            <Card large className="stack-md">
-              <div className="profile-banner" aria-hidden="true" />
+            <Card
+              large
+              className="stack-sm profile-header-card"
+              style={{ paddingTop: '18px' }}
+            >
+              <div className="profile-header-top">
+                <div className="profile-header-identity">
+                  <Avatar src={profile.photoURL} name={profile.name} size={72} />
+                  <div className="stack-sm" style={{ gap: '4px', minWidth: 0 }}>
+                    <div className="row-wrap" style={{ gap: '6px' }}>
+                      <h1>{profile.name}</h1>
+                      {profile.phoneVerified ? (
+                        <ProfileTrustBadge verified iconOnly />
+                      ) : (
+                        <ProfileTrustBadge verified={false} />
+                      )}
+                      {profile.isMinor && (
+                        <Badge variant="minor">
+                          {getUserAgeTier(profile) === AGE_TIERS.YOUNG_MINOR
+                            ? 'Ages 12–14 (Guardian consent)'
+                            : 'Ages 15–17 (Guardian consent)'}
+                        </Badge>
+                      )}
+                    </div>
 
-              <div className="row-between" style={{ alignItems: 'flex-start' }}>
-                <div className="profile-avatar-overlap">
-                  <Avatar src={profile.photoURL} name={profile.name} size={88} />
+                    <div className="row-wrap" style={{ gap: '10px' }}>
+                      <RatingStars
+                        value={profile.ratingAvg}
+                        count={profile.ratingCount}
+                      />
+                      <span className="reliability-stat">
+                        {Number(
+                          profile.paidGigsCount ??
+                            profile.completedGigsCount ??
+                            profile.ratingCount ??
+                            0
+                        )}{' '}
+                        paid ·{' '}
+                        {Number(
+                          profile.completedGigsCount ?? profile.ratingCount ?? 0
+                        )}{' '}
+                        completed gigs
+                      </span>
+                    </div>
+                  </div>
                 </div>
 
                 {isOwnProfile ? (
                   <Link
                     to="/profile/edit"
-                    className="niva-btn niva-btn--outline niva-btn--sm"
+                    className="profile-edit-icon-btn"
+                    title="Edit profile"
+                    aria-label="Edit profile"
                   >
-                    <Edit3 size={18} strokeWidth={2} />
-                    <span>Edit profile</span>
+                    <Edit3 size={18} strokeWidth={2} aria-hidden="true" />
                   </Link>
                 ) : (
                   <div className="row-wrap" style={{ gap: '8px' }}>
@@ -279,72 +318,56 @@ export function ProfileView() {
                 )}
               </div>
 
-              <div className="stack-sm" style={{ gap: '6px' }}>
-                <div className="row-wrap">
-                  <h1>{profile.name}</h1>
-                  <ProfileTrustBadge verified={Boolean(profile.phoneVerified)} />
-                  {profile.isMinor && (
-                    <Badge variant="minor">
-                      {getUserAgeTier(profile) === AGE_TIERS.YOUNG_MINOR
-                        ? 'Ages 12–14 (Guardian consent)'
-                        : 'Ages 15–17 (Guardian consent)'}
+              {(profile.city ||
+                profile.workMode ||
+                topTags.length > 0 ||
+                profile.skills?.length > 0) && (
+                <div className="row-wrap" style={{ gap: '8px' }}>
+                  {profile.city && (
+                    <Badge variant="city">
+                      <MapPin size={14} strokeWidth={2} />
+                      <span>{profile.city}</span>
                     </Badge>
                   )}
-                </div>
-
-                <div className="row-wrap" style={{ gap: '12px' }}>
-                  <RatingStars
-                    value={profile.ratingAvg}
-                    count={profile.ratingCount}
-                  />
-                  <span className="reliability-stat">
-                    {Number(
-                      profile.paidGigsCount ??
-                        profile.completedGigsCount ??
-                        profile.ratingCount ??
-                        0
-                    )}{' '}
-                    paid ·{' '}
-                    {Number(
-                      profile.completedGigsCount ?? profile.ratingCount ?? 0
-                    )}{' '}
-                    completed gigs
-                  </span>
-                  <span className="text-muted">
-                    Niva Member · Can post &amp; apply
-                  </span>
-                </div>
-
-                {topTags.length > 0 && (
-                  <div className="row-wrap" style={{ gap: '6px' }}>
-                    {topTags.map((tag) => (
-                      <Chip key={tag} isStatic>
-                        {tag}
-                      </Chip>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              <div className="row-wrap">
-                {profile.city && (
-                  <Badge variant="city">
-                    <MapPin size={14} strokeWidth={2} />
-                    <span>{profile.city}</span>
+                  <Badge variant={profile.workMode === 'online' ? 'online' : 'city'}>
+                    {formatModeLabel(profile.workMode, profile.city)}
                   </Badge>
-                )}
-                <Badge variant={profile.workMode === 'online' ? 'online' : 'city'}>
-                  {formatModeLabel(profile.workMode, profile.city)}
-                </Badge>
-              </div>
-
-              {profile.skills?.length > 0 && (
-                <div className="row-wrap">
-                  {profile.skills.map((skill) => (
-                    <Chip key={skill} isStatic>
+                  {topTags.map((tag) => (
+                    <Chip key={`tag-${tag}`} isStatic>
+                      {tag}
+                    </Chip>
+                  ))}
+                  {profile.skills?.map((skill) => (
+                    <Chip key={`skill-${skill}`} isStatic>
                       {skill}
                     </Chip>
                   ))}
+                </div>
+              )}
+
+              {isOwnProfile && (
+                <div
+                  className="row-between"
+                  style={{
+                    flexWrap: 'wrap',
+                    gap: '8px',
+                    paddingTop: '10px',
+                    borderTop: '1px solid rgba(214, 201, 184, 0.65)',
+                  }}
+                >
+                  <span className="text-small text-muted">
+                    Private UPI ID: <strong>{ownUpiId || 'Not added yet'}</strong>{' '}
+                    (<Link to="/profile/edit">Edit</Link>)
+                  </span>
+                  {!profile.phoneVerified && (
+                    <Link
+                      to="/verify-phone"
+                      className="niva-btn niva-btn--primary niva-btn--sm"
+                    >
+                      <Phone size={16} strokeWidth={2} />
+                      <span>Verify email</span>
+                    </Link>
+                  )}
                 </div>
               )}
             </Card>
@@ -356,18 +379,10 @@ export function ProfileView() {
                 {profile.bio || 'No bio added yet.'}
               </p>
             </Card>
-
-            {/* Own activity dashboard: My Posted Gigs + My Applications */}
             {isOwnProfile && (
               <Card large className="stack-md">
                 <h3>Your gig dashboard</h3>
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-                    gap: '12px',
-                  }}
-                >
+                <div className="form-grid-2">
                   <div
                     className="stack-sm"
                     style={{
@@ -409,9 +424,28 @@ export function ProfileView() {
                       padding: '14px',
                     }}
                   >
-                    <div className="row-wrap">
-                      <Briefcase size={18} strokeWidth={2} color="#4F6D4B" />
-                      <strong>My Applications</strong>
+                    <div className="row-between" style={{ gap: '8px' }}>
+                      <div className="row-wrap">
+                        <Briefcase size={18} strokeWidth={2} color="#4F6D4B" />
+                        <strong>My Applications</strong>
+                      </div>
+                      <Link
+                        to="/my-applications?tab=saved"
+                        className="dashboard-saved-btn"
+                        title="Saved gigs"
+                        aria-label={
+                          savedGigIds.length > 0
+                            ? `Saved gigs (${savedGigIds.length})`
+                            : 'Saved gigs'
+                        }
+                      >
+                        <Bookmark size={16} strokeWidth={2} />
+                        {savedGigIds.length > 0 && (
+                          <span className="saved-count-badge">
+                            {savedGigIds.length}
+                          </span>
+                        )}
+                      </Link>
                     </div>
                     <p className="text-muted">
                       {myApplications.length} applied · {pendingApps} pending ·{' '}
@@ -433,67 +467,6 @@ export function ProfileView() {
                       </Link>
                     </div>
                   </div>
-
-                  <div
-                    className="stack-sm"
-                    style={{
-                      background: 'var(--bg-oat)',
-                      borderRadius: 'var(--r-inner)',
-                      padding: '14px',
-                    }}
-                  >
-                    <div className="row-wrap">
-                      <Bookmark size={18} strokeWidth={2} color="#4F6D4B" />
-                      <strong>Saved Gigs</strong>
-                    </div>
-                    <p className="text-muted">
-                      {savedGigIds.length}{' '}
-                      {savedGigIds.length === 1 ? 'gig saved' : 'gigs saved'} for
-                      later
-                    </p>
-                    <div className="row-wrap">
-                      <Link
-                        to="/my-applications?tab=saved"
-                        className="niva-btn niva-btn--outline niva-btn--sm"
-                      >
-                        Saved Gigs ({savedGigIds.length})
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              </Card>
-            )}
-
-            {/* Own account quick links */}
-            {isOwnProfile && (
-              <Card large className="stack-md">
-                <h3>Account &amp; safety</h3>
-                <p className="text-small text-muted">
-                  Private UPI ID for receiving gig payouts:{' '}
-                  <strong>{ownUpiId || 'Not added yet'}</strong>{' '}
-                  (<Link to="/profile/edit">Edit</Link>)
-                </p>
-                <div className="row-wrap">
-                  {!profile.phoneVerified && (
-                    <Link
-                      to="/verify-phone"
-                      className="niva-btn niva-btn--primary niva-btn--sm"
-                    >
-                      <Phone size={18} strokeWidth={2} />
-                      <span>Verify email</span>
-                    </Link>
-                  )}
-                  <Link
-                    to="/safety"
-                    className="niva-btn niva-btn--soft niva-btn--sm"
-                  >
-                    <Shield size={18} strokeWidth={2} />
-                    <span>Safety guide</span>
-                  </Link>
-                  <Button variant="ghost" size="sm" onClick={handleLogout}>
-                    <LogOut size={18} strokeWidth={2} />
-                    <span>Log out</span>
-                  </Button>
                 </div>
               </Card>
             )}
@@ -506,7 +479,7 @@ export function ProfileView() {
                 active={sectionTab === 'portfolio'}
                 onClick={() => setSectionTab('portfolio')}
               >
-                Portfolio / Past Work ({portfolioSamples.length + completedGigs.length})
+                Past Work ({portfolioSamples.length + completedGigs.length})
               </Chip>
               <Chip
                 role="tab"
@@ -751,44 +724,53 @@ export function ProfileView() {
                 {reviews.length === 0 ? (
                   <p className="text-muted">No reviews yet.</p>
                 ) : (
-                  <div className="stack-md">
+                  <div className="stack-sm">
                     {reviews.map((rev) => (
-                      <div
-                        key={rev.id}
-                        style={{
-                          background: 'var(--bg-oat)',
-                          borderRadius: 'var(--r-inner)',
-                          padding: '14px',
-                        }}
-                        className="stack-sm"
-                      >
-                        <div className="row-between">
-                          <div className="row-wrap">
+                      <div key={rev.id} className="review-card">
+                        <div className="review-card__top">
+                          <div className="row-wrap" style={{ gap: '8px', minWidth: 0 }}>
                             <Avatar
                               src={rev.reviewerPhotoURL}
                               name={rev.reviewerName}
                               size={28}
                             />
                             <strong>{rev.reviewerName}</strong>
+                            <span className="text-small text-muted">
+                              · {formatDate(rev.createdAt)}
+                            </span>
                           </div>
                           <RatingStars value={rev.rating} count={1} showCount={false} />
                         </div>
-                        {rev.tags?.length > 0 && (
-                          <div className="row-wrap" style={{ gap: '6px' }}>
-                            {rev.tags.map((tag) => (
-                              <Chip key={tag} isStatic>
-                                {tag}
-                              </Chip>
-                            ))}
+                        {(rev.tags?.length > 0 || rev.comment) && (
+                          <div className="stack-sm" style={{ gap: '6px' }}>
+                            {rev.tags?.length > 0 && (
+                              <div className="row-wrap" style={{ gap: '6px' }}>
+                                {rev.tags.map((tag) => (
+                                  <Chip key={tag} isStatic>
+                                    {tag}
+                                  </Chip>
+                                ))}
+                              </div>
+                            )}
+                            {rev.comment && (
+                              <p className="text-small">{rev.comment}</p>
+                            )}
                           </div>
                         )}
-                        {rev.comment && <p>{rev.comment}</p>}
-                        <span className="text-muted">{formatDate(rev.createdAt)}</span>
                       </div>
                     ))}
                   </div>
                 )}
               </Card>
+            )}
+
+            {isOwnProfile && (
+              <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
+                <Button variant="outline" size="sm" onClick={handleLogout}>
+                  <LogOut size={18} strokeWidth={2} />
+                  <span>Log out</span>
+                </Button>
+              </div>
             )}
           </>
         )}

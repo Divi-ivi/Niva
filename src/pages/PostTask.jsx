@@ -63,7 +63,9 @@ export function PostTask() {
   const [exactAddress, setExactAddress] = useState('');
   const [pay, setPay] = useState('');
   const [payType, setPayType] = useState('fixed');
-  const [paymentMode, setPaymentMode] = useState(PAYMENT_MODES[0].value);
+  const [paymentMode, setPaymentMode] = useState('upi');
+  const [offerAdvance, setOfferAdvance] = useState(false);
+  const [advancePercent, setAdvancePercent] = useState('50');
   const [hasCookingBakingOrElectrical, setHasCookingBakingOrElectrical] = useState(false);
   const [hasPhysicalOrPossiblyHarmful, setHasPhysicalOrPossiblyHarmful] = useState(false);
   const [urgent, setUrgent] = useState(false);
@@ -157,7 +159,26 @@ export function PostTask() {
 
         setPay(fetched.pay !== undefined && fetched.pay !== null ? String(fetched.pay) : '');
         setPayType(fetched.payType || 'fixed');
-        setPaymentMode(fetched.paymentMode || PAYMENT_MODES[0].value);
+        const rawMode = fetched.paymentMode || 'upi';
+        if (rawMode === 'cash') {
+          setPaymentMode('cash');
+          setOfferAdvance(false);
+          setAdvancePercent('50');
+        } else if (['advance_50', '50_advance'].includes(rawMode)) {
+          setPaymentMode('upi');
+          setOfferAdvance(true);
+          setAdvancePercent(String(fetched.advancePercent || 50));
+        } else {
+          setPaymentMode('upi');
+          const adv = Number(fetched.advancePercent);
+          if (!Number.isNaN(adv) && adv >= 1 && adv <= 100) {
+            setOfferAdvance(true);
+            setAdvancePercent(String(adv));
+          } else {
+            setOfferAdvance(false);
+            setAdvancePercent('50');
+          }
+        }
 
         const risk = fetched.riskLevel || RISK_LEVELS.NON_HARM;
         setHasCookingBakingOrElectrical(risk === RISK_LEVELS.HARMFUL);
@@ -264,6 +285,9 @@ export function PostTask() {
       pay,
       payType,
       paymentMode,
+      offerAdvance: paymentMode === 'upi' && offerAdvance,
+      advancePercent:
+        paymentMode === 'upi' && offerAdvance ? Number(advancePercent) : null,
       riskLevel: derivedRisk,
       urgent,
       dueToday: urgent || isDateDueToday(date),
@@ -276,6 +300,13 @@ export function PostTask() {
     };
 
     const check = validateTaskForm(payload);
+    if (paymentMode === 'upi' && offerAdvance) {
+      const adv = Number(advancePercent);
+      if (!advancePercent || Number.isNaN(adv) || adv < 1 || adv > 100) {
+        check.errors.advancePercent = 'Enter an advance % between 1 and 100.';
+        check.valid = false;
+      }
+    }
     setErrors(check.errors);
     if (!check.valid) return;
 
@@ -302,12 +333,6 @@ export function PostTask() {
     ? 'Duplicate gig'
     : 'Post a gig';
 
-  const pageSubtitle = isEditMode
-    ? 'Update details for this gig—changes save straight to your listing.'
-    : isDuplicateMode
-    ? 'Review or adjust the pre-filled details to repost as a fresh open gig.'
-    : 'Describe the task clearly so the right helper can apply.';
-
   return (
     <PageShell hasStickyCta={!loadingInitial && !loadError}>
       <div className="page-narrow stack-md">
@@ -320,10 +345,7 @@ export function PostTask() {
           </div>
         )}
 
-        <div className="stack-sm" style={{ gap: '4px' }}>
-          <h1>{pageHeading}</h1>
-          <p className="text-muted">{pageSubtitle}</p>
-        </div>
+        <h1>{pageHeading}</h1>
 
         <RestrictedAppealBanner />
 
@@ -345,7 +367,7 @@ export function PostTask() {
               <h2>What</h2>
               <Input
                 id="task-title"
-                label="Gig title"
+                label="Title"
                 placeholder="e.g. Design 3 Canva menu cards for weekend pop-up"
                 maxLength={90}
                 value={title}
@@ -364,32 +386,42 @@ export function PostTask() {
                 onChange={(e) => setDescription(e.target.value)}
               />
 
-              <Input
-                id="task-category"
-                as="select"
-                label="Category"
-                value={category}
-                error={errors.category}
-                onChange={(e) => handleCategoryChange(e.target.value)}
-              >
-                {CATEGORIES.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </Input>
+              <div className="form-grid-2 form-grid-2--start">
+                <div className="stack-sm">
+                  <Input
+                    id="task-category"
+                    as="select"
+                    label="Category"
+                    value={category}
+                    error={errors.category}
+                    onChange={(e) => handleCategoryChange(e.target.value)}
+                  >
+                    {CATEGORIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </Input>
 
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={noExperienceNeeded}
-                  onChange={(e) => setNoExperienceNeeded(e.target.checked)}
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={noExperienceNeeded}
+                      onChange={(e) => setNoExperienceNeeded(e.target.checked)}
+                    />
+                    <span>
+                      <strong>No experience needed</strong>
+                    </span>
+                  </label>
+                </div>
+
+                <AttachmentField
+                  id="task-attachments"
+                  label="Reference photos"
+                  files={attachmentFiles}
+                  onChange={setAttachmentFiles}
                 />
-                <span>
-                  <strong>No experience needed</strong> (optional) —
-                  Beginner-friendly gig with no prior experience required.
-                </span>
-              </label>
+              </div>
 
               {existingAttachments.length > 0 && (
                 <div className="stack-sm">
@@ -397,58 +429,40 @@ export function PostTask() {
                   <AttachmentList attachments={existingAttachments} />
                 </div>
               )}
-
-              <AttachmentField
-                id="task-attachments"
-                label="Attach reference photos or files (optional)"
-                files={attachmentFiles}
-                onChange={setAttachmentFiles}
-              />
             </Card>
 
             {/* Section 2: When and where */}
             <Card large className="stack-md">
               <h2>When and where</h2>
-              <Input
-                id="task-date"
-                type="date"
-                label="Preferred gig date"
-                value={date}
-                error={errors.date}
-                onChange={(e) => setDate(e.target.value)}
-              />
-
-              <Input
-                id="task-due-date"
-                type="date"
-                label="Completion deadline / due date (optional)"
-                hint="Displays Due today / Overdue reminder nudges once an applicant is accepted."
-                value={dueDate}
-                onChange={(e) => setDueDate(e.target.value)}
-              />
-
-              <label className="checkbox-row">
-                <input
-                  type="checkbox"
-                  checked={urgent}
-                  onChange={(e) => setUrgent(e.target.checked)}
+              <div className="form-grid-2--dates">
+                <Input
+                  id="task-date"
+                  type="date"
+                  label="Date"
+                  value={date}
+                  error={errors.date}
+                  onChange={(e) => setDate(e.target.value)}
                 />
-                <span>
-                  <strong>Urgent / needed today</strong> (optional) — Show under
-                  Urgent / Today quick filters.
-                </span>
-              </label>
+
+                <Input
+                  id="task-due-date"
+                  type="date"
+                  label="Due date"
+                  value={dueDate}
+                  onChange={(e) => setDueDate(e.target.value)}
+                />
+              </div>
 
               <div className="niva-field">
                 <span className="niva-label">Work mode</span>
-                <div className="segmented" role="group" aria-label="Work mode">
+                <div className="toggle-group" role="group" aria-label="Work mode">
                   {TASK_MODES.map((m) => (
                     <button
                       key={m.value}
                       type="button"
                       aria-pressed={workMode === m.value}
-                      className={`segmented__btn ${
-                        workMode === m.value ? 'segmented__btn--active' : ''
+                      className={`toggle-btn ${
+                        workMode === m.value ? 'toggle-btn--active' : ''
                       }`}
                       onClick={() => handleWorkModeChange(m.value)}
                     >
@@ -456,18 +470,20 @@ export function PostTask() {
                     </button>
                   ))}
                 </div>
-                <span className="text-muted">
-                  {workMode === 'either'
-                    ? 'Either: Can be done over a call or in person (add your location for helpers who prefer in-person).'
-                    : workMode === 'offline'
-                    ? 'Offline: Helpers meet in person at the location area you specify.'
-                    : hasPhysicalHandoff
-                    ? 'Online / From Home: Work is done at home, with local pickup or delivery in the area below.'
-                    : 'Online: Done remotely from home—no physical location needed.'}
-                </span>
               </div>
 
-              <div className="stack-sm">
+              <div className="form-toggles">
+                <label className="checkbox-row">
+                  <input
+                    type="checkbox"
+                    checked={urgent}
+                    onChange={(e) => setUrgent(e.target.checked)}
+                  />
+                  <span>
+                    <strong>Urgent today</strong>
+                  </span>
+                </label>
+
                 <label className="checkbox-row">
                   <input
                     type="checkbox"
@@ -475,85 +491,94 @@ export function PostTask() {
                     onChange={(e) => handlePhysicalHandoffChange(e.target.checked)}
                   />
                   <span>
-                    <strong>Involves a physical item (pickup or delivery)</strong>
-                    <span className="text-muted" style={{ display: 'block' }}>
-                      Ideal for posters, crafts, baking, or tailoring made at home and handed off locally.
-                    </span>
+                    <strong>Includes pickup or delivery</strong>
                   </span>
                 </label>
-
-                {hasPhysicalHandoff && (
-                  <div className="niva-field">
-                    <span className="niva-label">Pickup / delivery option</span>
-                    <div
-                      className="segmented"
-                      role="group"
-                      aria-label="Pickup or delivery option"
-                    >
-                      {HANDOFF_TYPES.map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          aria-pressed={handoffType === opt.value}
-                          className={`segmented__btn ${
-                            handoffType === opt.value ? 'segmented__btn--active' : ''
-                          }`}
-                          onClick={() => setHandoffType(opt.value)}
-                        >
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
               </div>
+
+              {hasPhysicalHandoff && (
+                <div className="niva-field">
+                  <span className="niva-label">Physical handoff</span>
+                  <div
+                    className="toggle-group"
+                    role="group"
+                    aria-label="Pickup or delivery option"
+                  >
+                    {HANDOFF_TYPES.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        aria-pressed={handoffType === opt.value}
+                        className={`toggle-btn ${
+                          handoffType === opt.value ? 'toggle-btn--active' : ''
+                        }`}
+                        onClick={() => setHandoffType(opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {needsLocation && (
                 <div className="stack-md">
-                  <Input
-                    id="task-state"
-                    as="select"
-                    label="State"
-                    required
-                    value={state}
-                    error={errors.state}
-                    onChange={(e) => handleStateChange(e.target.value)}
-                  >
-                    <option value="">Select state</option>
-                    {STATES.map((s) => (
-                      <option key={s} value={s}>
-                        {s}
-                      </option>
-                    ))}
-                  </Input>
-
-                  {state !== 'Other' && (
+                  <div className="form-grid-2">
                     <Input
-                      id="task-city"
+                      id="task-state"
                       as="select"
-                      label="City"
+                      label="State"
                       required
-                      disabled={!state}
-                      value={city}
-                      error={!isCustomCityMode ? errors.city : ''}
-                      onChange={(e) => setCity(e.target.value)}
+                      value={state}
+                      error={errors.state}
+                      onChange={(e) => handleStateChange(e.target.value)}
                     >
-                      <option value="">
-                        {state ? 'Select city' : 'Choose a state first'}
-                      </option>
-                      {availableCities.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
+                      <option value="">Select state</option>
+                      {STATES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
                         </option>
                       ))}
-                      {state && <option value="Other">Other city</option>}
                     </Input>
-                  )}
 
-                  {isCustomCityMode && (
+                    {state !== 'Other' ? (
+                      <Input
+                        id="task-city"
+                        as="select"
+                        label="City"
+                        required
+                        disabled={!state}
+                        value={city}
+                        error={!isCustomCityMode ? errors.city : ''}
+                        onChange={(e) => setCity(e.target.value)}
+                      >
+                        <option value="">
+                          {state ? 'Select city' : 'Choose a state first'}
+                        </option>
+                        {availableCities.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                        {state && <option value="Other">Other city</option>}
+                      </Input>
+                    ) : (
+                      <Input
+                        id="task-custom-city"
+                        label="City"
+                        required
+                        placeholder="e.g. Udaipur"
+                        value={customCity}
+                        error={errors.city}
+                        onChange={(e) => setCustomCity(e.target.value)}
+                      />
+                    )}
+                  </div>
+
+                  {state !== 'Other' && city === 'Other' && (
                     <Input
                       id="task-custom-city"
-                      label={state === 'Other' ? 'City' : 'Enter city name'}
+                      label="Enter city name"
                       required
                       placeholder="e.g. Udaipur"
                       value={customCity}
@@ -562,27 +587,27 @@ export function PostTask() {
                     />
                   )}
 
-                  <Input
-                    id="task-work-location"
-                    label="Work location (general neighborhood / area)"
-                    required
-                    placeholder="e.g. Talwandi, near City Mall"
-                    hint="Visible publicly on Browse and Gig Detail so workers know the general neighborhood."
-                    maxLength={120}
-                    value={workLocation}
-                    error={errors.workLocation}
-                    onChange={(e) => setWorkLocation(e.target.value)}
-                  />
+                  <div className="form-grid-2">
+                    <Input
+                      id="task-work-location"
+                      label="Area"
+                      required
+                      placeholder="e.g. Talwandi, Kota"
+                      maxLength={120}
+                      value={workLocation}
+                      error={errors.workLocation}
+                      onChange={(e) => setWorkLocation(e.target.value)}
+                    />
 
-                  <Input
-                    id="task-exact-address"
-                    label="Exact address / meeting point (private, optional)"
-                    placeholder="e.g. House 42, Sector 3, Talwandi (revealed only after acceptance)"
-                    hint="Kept private in Firestore and shown only to you and the applicant you accept."
-                    maxLength={200}
-                    value={exactAddress}
-                    onChange={(e) => setExactAddress(e.target.value)}
-                  />
+                    <Input
+                      id="task-exact-address"
+                      label="Exact address (shared after acceptance)"
+                      placeholder="e.g. House 42, Sector 3"
+                      maxLength={200}
+                      value={exactAddress}
+                      onChange={(e) => setExactAddress(e.target.value)}
+                    />
+                  </div>
                 </div>
               )}
             </Card>
@@ -590,58 +615,132 @@ export function PostTask() {
             {/* Section 3: Pay */}
             <Card large className="stack-md">
               <h2>Pay</h2>
-              <Input
-                id="task-pay"
-                type="number"
-                min="50"
-                step="50"
-                label="Amount (INR ₹)"
-                placeholder="e.g. 500"
-                value={pay}
-                error={errors.pay}
-                onChange={(e) => setPay(e.target.value)}
-              />
+              <div className="form-grid-3">
+                <Input
+                  id="task-pay"
+                  type="number"
+                  min="50"
+                  step="50"
+                  label="Amount (₹)"
+                  placeholder="e.g. 500"
+                  value={pay}
+                  error={errors.pay}
+                  onChange={(e) => setPay(e.target.value)}
+                />
 
-              <div className="niva-field">
-                <span className="niva-label">Pay type</span>
-                <div className="segmented">
-                  {PAY_TYPES.map((p) => (
-                    <button
-                      key={p.value}
-                      type="button"
-                      className={`segmented__btn ${
-                        payType === p.value ? 'segmented__btn--active' : ''
-                      }`}
-                      onClick={() => setPayType(p.value)}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+                <div className="niva-field">
+                  <span className="niva-label">Pay type</span>
+                  <div className="toggle-group" role="group" aria-label="Pay type">
+                    {PAY_TYPES.map((p) => (
+                      <button
+                        key={p.value}
+                        type="button"
+                        aria-pressed={payType === p.value}
+                        className={`toggle-btn ${
+                          payType === p.value ? 'toggle-btn--active' : ''
+                        }`}
+                        onClick={() => setPayType(p.value)}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="niva-field">
+                  <span className="niva-label">Payment mode</span>
+                  <div className="toggle-group" role="group" aria-label="Payment mode">
+                    {PAYMENT_MODES.map((pm) => (
+                      <button
+                        key={pm.value}
+                        type="button"
+                        aria-pressed={paymentMode === pm.value}
+                        className={`toggle-btn ${
+                          paymentMode === pm.value ? 'toggle-btn--active' : ''
+                        }`}
+                        onClick={() => {
+                          setPaymentMode(pm.value);
+                          if (pm.value !== 'upi') {
+                            setOfferAdvance(false);
+                            setErrors((prev) => {
+                              const next = { ...prev };
+                              delete next.advancePercent;
+                              return next;
+                            });
+                          }
+                        }}
+                      >
+                        {pm.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
-              <div className="niva-field">
-                <span className="niva-label">Payment mode (optional)</span>
-                <div className="segmented" role="group" aria-label="Payment mode">
-                  {PAYMENT_MODES.map((pm) => (
-                    <button
-                      key={pm.value}
-                      type="button"
-                      aria-pressed={paymentMode === pm.value}
-                      className={`segmented__btn ${
-                        paymentMode === pm.value ? 'segmented__btn--active' : ''
-                      }`}
-                      onClick={() => setPaymentMode(pm.value)}
-                    >
-                      {pm.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
+              {paymentMode === 'upi' && (
+                <div className="stack-sm">
+                  <div className="advance-row">
+                    <label className="checkbox-row">
+                      <input
+                        type="checkbox"
+                        checked={offerAdvance}
+                        onChange={(e) => {
+                          setOfferAdvance(e.target.checked);
+                          if (!e.target.checked) {
+                            setErrors((prev) => {
+                              const next = { ...prev };
+                              delete next.advancePercent;
+                              return next;
+                            });
+                          } else if (!advancePercent) {
+                            setAdvancePercent('50');
+                          }
+                        }}
+                      />
+                      <span>
+                        <strong>Offer advance payment</strong>
+                      </span>
+                    </label>
 
-              <p className="text-muted">
-                Pay helpers directly via UPI or Cash after accepting their application.
-              </p>
+                    {offerAdvance && (
+                      <div className="advance-input-wrap">
+                        <label
+                          className="niva-label"
+                          htmlFor="task-advance-percent"
+                          style={{ margin: 0 }}
+                        >
+                          Advance %
+                        </label>
+                        <input
+                          id="task-advance-percent"
+                          type="number"
+                          min="1"
+                          max="100"
+                          placeholder="e.g. 50"
+                          className={`niva-input advance-input ${
+                            errors.advancePercent ? 'niva-input--error' : ''
+                          }`}
+                          value={advancePercent}
+                          onChange={(e) => setAdvancePercent(e.target.value)}
+                        />
+                        {Number(pay) > 0 &&
+                          Number(advancePercent) >= 1 &&
+                          Number(advancePercent) <= 100 && (
+                            <span className="text-small text-muted">
+                              ₹{Math.round((Number(pay) * Number(advancePercent)) / 100)}{' '}
+                              advance
+                            </span>
+                          )}
+                      </div>
+                    )}
+                  </div>
+                  {errors.advancePercent && (
+                    <span className="niva-error-msg" role="alert">
+                      {errors.advancePercent}
+                    </span>
+                  )}
+                </div>
+              )}
             </Card>
 
             {/* Section 4: Safety */}
@@ -668,8 +767,7 @@ export function PostTask() {
                   onChange={(e) => setHasCookingBakingOrElectrical(e.target.checked)}
                 />
                 <span>
-                  <strong>Involves cooking, baking/heat, or electrical tools</strong> —
-                  Strictly 18+ only (blocked for ages 12–14 and 15–17).
+                  <strong>Cooking, baking, or electrical</strong> (18+ only)
                 </span>
               </label>
 
@@ -681,16 +779,10 @@ export function PostTask() {
                     onChange={(e) => setHasPhysicalOrPossiblyHarmful(e.target.checked)}
                   />
                   <span>
-                    <strong>Possibly harmful / physical effort</strong> — E.g., outdoor
-                    errands, cleaning, or wall painting (15–17 with guidance; blocked for
-                    ages 12–14).
+                    <strong>Physical effort</strong> (15+ with guidance)
                   </span>
                 </label>
               )}
-
-              <p className="text-muted">
-                Ages 12–14 only see non-harm gigs and always receive guardian guidance.
-              </p>
             </Card>
 
             {!isEditMode && (savedWorkers.length > 0 || invitedWorkerId) && (
@@ -699,7 +791,7 @@ export function PostTask() {
                   id="task-invite-worker"
                   as="select"
                   label="Invite a saved worker (optional)"
-                  hint="Sends a real-time direct invite alert so your preferred helper sees this gig right away."
+                  hint="Notifies your saved worker right away."
                   value={invitedWorkerId}
                   onChange={(e) => setInvitedWorkerId(e.target.value)}
                 >
@@ -724,16 +816,18 @@ export function PostTask() {
             )}
 
             <StickyCta withBottomNav>
-              <Button
-                type="submit"
-                form="post-task-form"
-                variant="primary"
-                fullWidth
-                loading={loading}
-                disabled={Boolean(profile?.restricted)}
-              >
-                {isEditMode ? 'Save changes' : 'Post gig'}
-              </Button>
+              <div className="form-submit-row">
+                <Button
+                  type="submit"
+                  form="post-task-form"
+                  variant="primary"
+                  className="post-submit-btn"
+                  loading={loading}
+                  disabled={Boolean(profile?.restricted)}
+                >
+                  {isEditMode ? 'Save changes' : 'Post gig'}
+                </Button>
+              </div>
             </StickyCta>
           </form>
         )}

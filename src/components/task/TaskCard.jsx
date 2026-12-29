@@ -58,6 +58,13 @@ export function TaskCard({
       ? 'pending'
       : 'city';
 
+  const paidGigsCount = Number(
+    task.posterPaidGigs ??
+      task.posterCompletedGigs ??
+      task.posterRatingCount ??
+      0
+  );
+
   const [shareCopied, setShareCopied] = useState(false);
 
   function handleBookmarkClick(e) {
@@ -78,37 +85,86 @@ export function TaskCard({
 
   return (
     <div className="niva-card task-card">
-      {/* Row 1: category + mode + risk left; pay + report + bookmark top-right */}
+      {/* Row 1: category left, pay right */}
       <div className="task-card__row1">
-        <div className="row-wrap" style={{ gap: '6px' }}>
+        <div className="task-card__cat-wrap">
           <Chip isStatic>{task.category}</Chip>
+        </div>
+        <span className="task-card__pay">{formatPay(task.pay, task.payType)}</span>
+      </div>
+
+      {/* Body: title, compact meta line, and compact status pills */}
+      <Link to={`/tasks/${task.id}`} className="task-card__body-link">
+        <h3 className="task-card__title">{task.title}</h3>
+        <div className="task-card__meta-line">
+          {locationText && (
+            <>
+              <MapPin size={13} strokeWidth={2} aria-hidden="true" />
+              <span>{locationText}</span>
+              <span aria-hidden="true">·</span>
+            </>
+          )}
+          <span>{formatDate(task.date)}</span>
+          {paidGigsCount >= 1 && (
+            <>
+              <span aria-hidden="true">·</span>
+              <span className="reliability-stat">
+                {paidGigsCount} {paidGigsCount === 1 ? 'paid gig' : 'paid gigs'}
+              </span>
+            </>
+          )}
+        </div>
+        <div className="row-wrap task-card__badges">
           <Badge variant={modeVariant}>{formatModeLabel(workMode)}</Badge>
           {hasPhysicalHandoff && <Badge variant="handoff">{handoffLabel}</Badge>}
           {expired && <Badge variant="expired">Expired</Badge>}
           <Badge variant={riskVariant}>{formatRiskLabel(risk)}</Badge>
         </div>
+      </Link>
+
+      {shareCopied && (
+        <span className="share-copied-toast" role="status">
+          Link copied
+        </span>
+      )}
+
+      {/* Bottom single row: poster info (truncated) + icon-only trust left, 4 icons right */}
+      <div className="task-card__footer">
+        <div className="task-card__poster">
+          <Avatar src={task.posterPhotoURL} name={task.posterName} size={22} />
+          <span className="task-card__poster-name" title={task.posterName}>
+            {task.posterName}
+          </span>
+          <RatingStars
+            value={task.posterRating}
+            count={task.posterRatingCount || (task.posterRating > 0 ? 1 : 0)}
+          />
+          <ProfileTrustBadge
+            verified={Boolean(task.posterVerified)}
+            iconOnly
+          />
+        </div>
 
         <div className="task-card__actions">
-          <span className="task-card__pay">{formatPay(task.pay, task.payType)}</span>
           <button
             type="button"
-            className="task-card__bookmark"
+            className="task-card__icon-btn"
             aria-label="Share gig"
             title="Share gig"
             onClick={handleShareClick}
           >
-            <Share2 size={16} strokeWidth={2} color="#635E57" />
+            <Share2 size={15} strokeWidth={2} color="#635E57" />
           </button>
           <a
             href={getWhatsAppShareUrl(task)}
             target="_blank"
             rel="noopener noreferrer"
-            className="task-card__bookmark"
+            className="task-card__icon-btn"
             aria-label="Share to WhatsApp"
             title="Share to WhatsApp"
             onClick={(e) => e.stopPropagation()}
           >
-            <MessageCircle size={16} strokeWidth={2} color="#4F6D4B" />
+            <MessageCircle size={15} strokeWidth={2} color="#4F6D4B" />
           </a>
           <ReportBlockMenu
             targetUserId={task.posterId}
@@ -119,15 +175,16 @@ export function TaskCard({
           {onToggleSave && (
             <button
               type="button"
-              className={`task-card__bookmark ${
-                isSaved ? 'task-card__bookmark--saved' : ''
+              className={`task-card__icon-btn ${
+                isSaved ? 'task-card__icon-btn--saved' : ''
               }`}
               aria-label={isSaved ? 'Remove saved gig' : 'Save gig'}
               aria-pressed={isSaved}
+              title={isSaved ? 'Remove saved gig' : 'Save gig'}
               onClick={handleBookmarkClick}
             >
               <Bookmark
-                size={18}
+                size={15}
                 strokeWidth={2}
                 fill={isSaved ? '#4F6D4B' : 'none'}
                 color={isSaved ? '#4F6D4B' : '#635E57'}
@@ -135,61 +192,6 @@ export function TaskCard({
             </button>
           )}
         </div>
-      </div>
-
-      {shareCopied && (
-        <span className="share-copied-toast" role="status">
-          Link copied
-        </span>
-      )}
-
-      {/* Row 2: link covers title, location, and date cleanly without wrapping action buttons */}
-      <Link to={`/tasks/${task.id}`} className="stack-sm task-card__body-link">
-        <h3 className="task-card__title">{task.title}</h3>
-        {locationText && (
-          <div className="stack-sm" style={{ gap: '2px' }}>
-            <span className="task-card__location">
-              <MapPin size={14} strokeWidth={2} aria-hidden="true" />
-              <span>{locationText}</span>
-            </span>
-            <span className="text-muted" style={{ fontSize: '12px' }}>
-              Exact address revealed after acceptance.
-            </span>
-          </div>
-        )}
-        <span className="text-muted">Gig date: {formatDate(task.date)}</span>
-      </Link>
-
-      {/* Row 3: 24px avatar, name, star rating, paid gigs count, Verified / Unverified + i badge */}
-      <div className="task-card__row3">
-        <Avatar src={task.posterPhotoURL} name={task.posterName} size={24} />
-        <span className="text-small" style={{ fontWeight: 500 }}>
-          {task.posterName}
-        </span>
-        <RatingStars
-          value={task.posterRating}
-          count={task.posterRatingCount || (task.posterRating > 0 ? 1 : 0)}
-        />
-        <span className="reliability-stat">
-          {Number(
-            task.posterPaidGigs ??
-              task.posterCompletedGigs ??
-              task.posterRatingCount ??
-              0
-          )}{' '}
-          {Number(
-            task.posterPaidGigs ??
-              task.posterCompletedGigs ??
-              task.posterRatingCount ??
-              0
-          ) === 1
-            ? 'paid gig'
-            : 'paid gigs'}
-        </span>
-        <ProfileTrustBadge
-          verified={Boolean(task.posterVerified)}
-          stopLinkNavigation
-        />
       </div>
     </div>
   );

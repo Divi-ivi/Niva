@@ -143,12 +143,12 @@ export const MIN_PAY_OPTIONS = [
 
 export const URGENCY_OPTIONS = [
   { value: 'urgent', label: 'Urgent' },
-  { value: 'flexible', label: 'Delayed / Flexible' },
+  { value: 'flexible', label: 'Flexible' },
 ];
 
 export const EXPERIENCE_FILTER_OPTIONS = [
-  { value: 'none', label: '0 experience / No experience needed' },
-  { value: 'required', label: 'Experience required' },
+  { value: 'none', label: 'Beginner' },
+  { value: 'required', label: 'Experienced' },
 ];
 
 export const PAY_TYPES = [
@@ -157,9 +157,14 @@ export const PAY_TYPES = [
 ];
 
 export const PAYMENT_MODES = [
-  { value: 'upi_after_completion', label: 'UPI after completion' },
+  { value: 'upi', label: 'UPI' },
   { value: 'cash', label: 'Cash' },
-  { value: 'advance_50', label: '50% advance' },
+];
+
+export const LEGACY_PAYMENT_MODES = [
+  'upi_after_completion',
+  'advance_50',
+  '50_advance',
 ];
 
 export const TASK_STATUSES = {

@@ -284,7 +284,7 @@ export function TaskDetail() {
                   </span>
                   <span className="text-muted">
                     {task.payType === 'hourly' ? 'Per-hour rate' : 'Fixed pay'} ·{' '}
-                    {formatPaymentModeLabel(task.paymentMode)}
+                    {formatPaymentModeLabel(task.paymentMode, task.advancePercent)}
                   </span>
                 </div>
               </div>

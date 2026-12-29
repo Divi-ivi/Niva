@@ -51,7 +51,10 @@ export function DirectUpiPaymentBox({
     localDispute || application.hasDispute || application.dispute
   );
   const isAdvanceOrHighPay =
-    task?.paymentMode === 'advance_50' || Number(task?.pay || 0) >= 500;
+    task?.paymentMode === 'advance_50' ||
+    task?.paymentMode === '50_advance' ||
+    Number(task?.advancePercent || 0) > 0 ||
+    Number(task?.pay || 0) >= 500;
 
   const paymentStatus =
     application.paymentStatus ||
@@ -62,7 +65,10 @@ export function DirectUpiPaymentBox({
     paymentStatus === PAYMENT_STATUSES.CONFIRMED_RECEIVED ||
     paymentStatus === PAYMENT_STATUSES.SIMULATED_PAID;
   const isPaidByPoster = paymentStatus === PAYMENT_STATUSES.PAID_BY_POSTER;
-  const paymentModeLabel = formatPaymentModeLabel(task?.paymentMode);
+  const paymentModeLabel = formatPaymentModeLabel(
+    task?.paymentMode,
+    task?.advancePercent
+  );
   const amount = Number(task?.pay || 0);
   const workerUpiId = application.workerUpiId || '';
   const workerName = application.workerName || 'Helper';
