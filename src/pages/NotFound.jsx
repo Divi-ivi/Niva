@@ -9,12 +9,12 @@ export function NotFound() {
       <div className="page-center-card">
         <Card large className="empty-state">
           <Compass size={40} strokeWidth={2} color="#4F6D4B" aria-hidden="true" />
-          <h1>This page wandered off</h1>
+          <h1>Page not found</h1>
           <p className="text-muted">
-            We couldn’t find that page. Let’s get you back to familiar ground.
+            This gig or link may have been moved or removed.
           </p>
           <Link to="/" className="niva-btn niva-btn--primary">
-            Back home
+            Back to Browse
           </Link>
         </Card>
       </div>

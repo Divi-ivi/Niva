@@ -10,6 +10,7 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
+import { ALL_CITIES, getCitiesForState } from '../data/locations';
 import { auth, db, isFirebaseConfigured, shouldUseFirestore } from '../firebase';
 import {
   AGE_TIERS,
@@ -628,11 +629,23 @@ export async function getOpenTasks(currentProfile, filters = {}) {
   }
 
   if (workMode !== 'online' && city && city !== 'All') {
-    tasks = tasks.filter(
-      (t) =>
-        taskNeedsLocation(t) &&
-        (t.city || '').toLowerCase() === city.toLowerCase()
-    );
+    if (city === 'Other') {
+      const preset =
+        state && state !== 'All' ? getCitiesForState(state) : ALL_CITIES;
+      const presetSet = new Set(preset.map((c) => c.toLowerCase()));
+      tasks = tasks.filter(
+        (t) =>
+          taskNeedsLocation(t) &&
+          Boolean((t.city || '').trim()) &&
+          !presetSet.has((t.city || '').trim().toLowerCase())
+      );
+    } else {
+      tasks = tasks.filter(
+        (t) =>
+          taskNeedsLocation(t) &&
+          (t.city || '').toLowerCase() === city.toLowerCase()
+      );
+    }
   }
 
   if (minPay !== '' && minPay !== null && Number(minPay) > 0) {

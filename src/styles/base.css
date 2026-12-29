@@ -72,13 +72,26 @@ a:hover {
   color: var(--sage-hover);
 }
 
-button,
+button {
+  font-family: var(--font-body);
+  font-size: 15px;
+  color: var(--text-charcoal);
+}
+
 input,
 select,
 textarea {
   font-family: var(--font-body);
-  font-size: 15px;
+  font-size: 16px;
   color: var(--text-charcoal);
+}
+
+@media (min-width: 768px) {
+  input,
+  select,
+  textarea {
+    font-size: 15px;
+  }
 }
 
 img {

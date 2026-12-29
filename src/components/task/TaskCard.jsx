@@ -79,7 +79,23 @@ export function TaskCard({
     const res = await shareGigLink(task);
     if (res?.status === 'copied') {
       setShareCopied(true);
-      setTimeout(() => setShareCopied(false), 2500);
+      setTimeout(() => setShareCopied(false), 2000);
+    }
+  }
+
+  function saveBrowseScrollIfActive() {
+    if (
+      typeof window !== 'undefined' &&
+      window.location?.pathname === '/tasks'
+    ) {
+      try {
+        sessionStorage.setItem(
+          'niva_browse_scroll_y',
+          String(window.scrollY || 0)
+        );
+      } catch {
+        // ignore storage errors
+      }
     }
   }
 
@@ -94,7 +110,11 @@ export function TaskCard({
       </div>
 
       {/* Body: title, compact meta line, and compact status pills */}
-      <Link to={`/tasks/${task.id}`} className="task-card__body-link">
+      <Link
+        to={`/tasks/${task.id}`}
+        className="task-card__body-link"
+        onClick={saveBrowseScrollIfActive}
+      >
         <h3 className="task-card__title">{task.title}</h3>
         <div className="task-card__meta-line">
           {locationText && (
@@ -123,9 +143,13 @@ export function TaskCard({
       </Link>
 
       {shareCopied && (
-        <span className="share-copied-toast" role="status">
-          Link copied
-        </span>
+        <div
+          className="feedback-toast feedback-toast--above-nav"
+          role="status"
+          onClick={(e) => e.stopPropagation()}
+        >
+          Link copied!
+        </div>
       )}
 
       {/* Bottom single row: poster info (truncated) + icon-only trust left, 4 icons right */}

@@ -1,15 +1,38 @@
+import { Moon, Sun } from 'lucide-react';
 import { Link, NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
 import { isAdminUser } from '../../utils/admin';
 import { Logo } from '../ui/Logo';
 import { NotificationBell } from './NotificationBell';
 
 export function TopNav() {
-  const { user } = useAuth();
+  const {
+    user,
+    unreadPosterChatCount = 0,
+    unreadWorkerChatCount = 0,
+  } = useAuth();
+  const { isDark, toggleTheme } = useTheme();
   const isVerifiedUser = Boolean(user?.emailVerified);
 
   const navClass = ({ isActive }) =>
     `top-nav__link ${isActive ? 'top-nav__link--active' : ''}`.trim();
+
+  const themeToggleBtn = (
+    <button
+      type="button"
+      className="theme-toggle-btn"
+      onClick={toggleTheme}
+      aria-label="Toggle theme"
+      title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+    >
+      {isDark ? (
+        <Sun size={18} strokeWidth={2} aria-hidden="true" />
+      ) : (
+        <Moon size={18} strokeWidth={2} aria-hidden="true" />
+      )}
+    </button>
+  );
 
   return (
     <header className="top-nav">
@@ -31,9 +54,11 @@ export function TopNav() {
               <Link to="/signup" className="top-nav__pill">
                 Sign up
               </Link>
+              {themeToggleBtn}
             </nav>
 
             <nav className="top-nav__mobile-guest" aria-label="Guest navigation">
+              {themeToggleBtn}
               <NavLink to="/safety" className={navClass}>
                 Safety
               </NavLink>
@@ -57,10 +82,28 @@ export function TopNav() {
                     Post gig
                   </NavLink>
                   <NavLink to="/my-tasks" className={navClass}>
-                    Posted
+                    <span>Posted</span>
+                    {unreadPosterChatCount > 0 && (
+                      <span
+                        className="nav-unread-badge"
+                        title={`${unreadPosterChatCount} unread chat messages`}
+                        aria-hidden="true"
+                      >
+                        {unreadPosterChatCount}
+                      </span>
+                    )}
                   </NavLink>
                   <NavLink to="/my-applications" className={navClass}>
-                    Applied
+                    <span>Applied</span>
+                    {unreadWorkerChatCount > 0 && (
+                      <span
+                        className="nav-unread-badge"
+                        title={`${unreadWorkerChatCount} unread chat messages`}
+                        aria-hidden="true"
+                      >
+                        {unreadWorkerChatCount}
+                      </span>
+                    )}
                   </NavLink>
                   <NavLink to={`/profile/${user.uid}`} className={navClass}>
                     Profile
@@ -78,6 +121,7 @@ export function TopNav() {
               )}
             </nav>
 
+            {themeToggleBtn}
             {isVerifiedUser && <NotificationBell />}
           </div>
         )}

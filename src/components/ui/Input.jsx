@@ -6,6 +6,7 @@ export function Input({
   rightLabel = '',
   as = 'input',
   className = '',
+  inputRef = null,
   children,
   ...props
 }) {
@@ -31,6 +32,7 @@ export function Input({
       )}
 
       <Tag
+        ref={inputRef}
         id={id}
         className={`${fieldClass} ${error ? 'niva-input--error' : ''} ${className}`.trim()}
         aria-invalid={error ? 'true' : undefined}

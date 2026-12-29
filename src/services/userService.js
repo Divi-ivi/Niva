@@ -17,11 +17,72 @@ import {
   AGE_TIERS,
   MAX_BIO_LENGTH,
   MAX_PORTFOLIO_ITEMS,
+  MAX_SKILLS,
   ROLES,
 } from '../utils/constants';
 import { validateUpiId } from '../utils/validators';
 import { uploadCompressedImage } from './attachmentService';
 import { loadDemoDb, saveDemoDb } from './demoStore';
+
+export const DEFAULT_PROFILE_PRIVACY = {
+  showCity: true,
+  showBio: true,
+  showSkills: true,
+  showMode: true,
+};
+
+export const DEFAULT_NOTIFICATION_PREFS = {
+  newMessages: true,
+  applicationUpdates: true,
+  gigAlerts: true,
+  paymentsAndReviews: true,
+};
+
+export const DEFAULT_AVAILABILITY = 'available';
+
+export function getBlockedUidList(profile) {
+  if (!profile || typeof profile !== 'object') return [];
+  const legacy = Array.isArray(profile.blockedUids) ? profile.blockedUids : [];
+  const modern = Array.isArray(profile.blockedUsers) ? profile.blockedUsers : [];
+  return [...new Set([...legacy, ...modern].filter(Boolean))];
+}
+
+export function getNotificationPrefs(profile) {
+  const raw =
+    profile?.notificationPrefs && typeof profile.notificationPrefs === 'object'
+      ? profile.notificationPrefs
+      : {};
+  return {
+    newMessages: raw.newMessages !== false,
+    applicationUpdates: raw.applicationUpdates !== false,
+    gigAlerts: raw.gigAlerts !== false,
+    paymentsAndReviews: raw.paymentsAndReviews !== false,
+  };
+}
+
+export function normalizeAvailabilityValue(value) {
+  if (value === 'available' || value === 'open') return 'available';
+  if (value === 'unavailable' || value === 'busy') return 'unavailable';
+  if (value === 'hidden') return 'hidden';
+  return '';
+}
+
+export function getProfileAvailability(profile) {
+  return normalizeAvailabilityValue(profile?.availability) || DEFAULT_AVAILABILITY;
+}
+
+export function getProfilePrivacy(profile) {
+  const raw =
+    profile?.privacy && typeof profile.privacy === 'object'
+      ? profile.privacy
+      : {};
+  return {
+    showCity: raw.showCity !== false,
+    showBio: raw.showBio !== false,
+    showSkills: raw.showSkills !== false,
+    showMode: raw.showMode !== false,
+  };
+}
 
 export async function getUserProfile(uid) {
   if (!uid) return null;
@@ -75,6 +136,7 @@ export async function ensureFirestoreUserProfile(authUser) {
     bio: '',
     skills: [],
     workMode: 'both',
+    availability: DEFAULT_AVAILABILITY,
     dob: '2000-01-01',
     ageTier: AGE_TIERS.ADULT,
     isMinor: false,
@@ -92,6 +154,7 @@ export async function ensureFirestoreUserProfile(authUser) {
     tagCounts: {},
     blockedUids: [],
     blockedUsers: [],
+    notificationPrefs: { ...DEFAULT_NOTIFICATION_PREFS },
     restricted: false,
     restrictedAt: null,
     appealStatus: '',
@@ -143,13 +206,31 @@ export async function updateUserProfile(uid, updates) {
     payload.bio = updates.bio.slice(0, MAX_BIO_LENGTH);
   }
   if (Array.isArray(updates.skills)) {
-    payload.skills = updates.skills.map((s) => s.trim()).filter(Boolean);
+    payload.skills = updates.skills
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .slice(0, MAX_SKILLS);
   }
   if (['online', 'offline', 'both'].includes(updates.workMode)) {
     payload.workMode = updates.workMode;
   }
+  const normalizedAvailability = normalizeAvailabilityValue(updates.availability);
+  if (normalizedAvailability) {
+    payload.availability = normalizedAvailability;
+  }
   if (typeof updates.photoURL === 'string') {
     payload.photoURL = updates.photoURL;
+  }
+  if (updates.privacy && typeof updates.privacy === 'object') {
+    payload.privacy = getProfilePrivacy({ privacy: updates.privacy });
+  }
+  if (
+    updates.notificationPrefs &&
+    typeof updates.notificationPrefs === 'object'
+  ) {
+    payload.notificationPrefs = getNotificationPrefs({
+      notificationPrefs: updates.notificationPrefs,
+    });
   }
 
   if (!shouldUseFirestore()) {
@@ -585,4 +666,55 @@ export async function removePortfolioSample(uid, sampleId, currentItems = []) {
     portfolioItems: nextItems,
   });
   return nextItems;
+}
+
+export async function exportUserData(uid) {
+  if (!uid) throw new Error('Log in to download your data.');
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    const profile = store.users?.[uid] ? { ...store.users[uid], uid } : null;
+    const upiId = store.userPrivatePayouts?.[uid]?.upiId || '';
+    const postedGigs = Object.values(store.tasks || {}).filter(
+      (t) => t.posterId === uid
+    );
+    const applications = Object.values(store.applications || {}).filter(
+      (a) => a.workerId === uid
+    );
+    const savedSearches = Object.values(store.savedSearches || {}).filter(
+      (s) => s.userId === uid
+    );
+
+    return {
+      exportedAt: new Date().toISOString(),
+      uid,
+      profile: profile ? { ...profile, privateUpiId: upiId || undefined } : null,
+      postedGigs,
+      applications,
+      savedSearches,
+    };
+  }
+
+  const [profile, upiId, tasksSnap, appsSnap, alertsSnap] = await Promise.all([
+    getUserProfile(uid),
+    getPrivateUpiId(uid).catch(() => ''),
+    getDocs(query(collection(db, 'tasks'), where('posterId', '==', uid))).catch(
+      () => ({ docs: [] })
+    ),
+    getDocs(
+      query(collection(db, 'applications'), where('workerId', '==', uid))
+    ).catch(() => ({ docs: [] })),
+    getDocs(
+      query(collection(db, 'savedSearches'), where('userId', '==', uid))
+    ).catch(() => ({ docs: [] })),
+  ]);
+
+  return {
+    exportedAt: new Date().toISOString(),
+    uid,
+    profile: profile ? { ...profile, privateUpiId: upiId || undefined } : null,
+    postedGigs: tasksSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    applications: appsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+    savedSearches: alertsSnap.docs.map((d) => ({ id: d.id, ...d.data() })),
+  };
 }

@@ -1,5 +1,6 @@
 import {
   createUserWithEmailAndPassword,
+  deleteUser,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
@@ -7,7 +8,17 @@ import {
   signOut,
   updateProfile,
 } from 'firebase/auth';
-import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
 import { auth, db, isFirebaseConfigured } from '../firebase';
 import { AGE_TIERS, ROLES } from '../utils/constants';
 import {
@@ -359,4 +370,91 @@ export async function logoutUser() {
   if (isFirebaseConfigured && auth?.currentUser) {
     await signOut(auth);
   }
+}
+
+export async function deleteAccountAndData(uid) {
+  if (!uid) throw new Error('Log in to delete your account.');
+
+  if (!isFirebaseConfigured) {
+    const store = loadDemoDb();
+    const user = store.users?.[uid];
+    if (user?.email && store.credentials?.[user.email.toLowerCase()]) {
+      delete store.credentials[user.email.toLowerCase()];
+    }
+    Object.entries(store.credentials || {}).forEach(([emailKey, cred]) => {
+      if (cred?.uid === uid) {
+        delete store.credentials[emailKey];
+      }
+    });
+    if (store.users?.[uid]) {
+      delete store.users[uid];
+    }
+    if (store.userPrivatePayouts?.[uid]) {
+      delete store.userPrivatePayouts[uid];
+    }
+    Object.entries(store.savedSearches || {}).forEach(([alertId, alert]) => {
+      if (alert?.userId === uid) {
+        delete store.savedSearches[alertId];
+      }
+    });
+    saveDemoDb(store);
+    setDemoCurrentUid(null);
+    return { deleted: true, isDemo: true };
+  }
+
+  const fbUser = auth?.currentUser;
+  if (!fbUser || fbUser.uid !== uid) {
+    throw new Error('Please log in again before deleting your account.');
+  }
+
+  const lastSignInMs = fbUser.metadata?.lastSignInTime
+    ? Date.parse(fbUser.metadata.lastSignInTime)
+    : 0;
+  if (lastSignInMs && Date.now() - lastSignInMs > 4.5 * 60 * 1000) {
+    throw new Error(
+      'For your security, please log out, log back in, and then try deleting your account.'
+    );
+  }
+
+  const userRef = doc(db, 'users', uid);
+  const payoutRef = doc(db, 'users', uid, 'private', 'payout');
+  const [userSnap, payoutSnap, alertsSnap] = await Promise.all([
+    getDoc(userRef).catch(() => null),
+    getDoc(payoutRef).catch(() => null),
+    getDocs(query(collection(db, 'savedSearches'), where('userId', '==', uid))).catch(
+      () => ({ docs: [] })
+    ),
+  ]);
+
+  await Promise.all([
+    ...alertsSnap.docs.map((d) => deleteDoc(d.ref).catch(() => {})),
+    deleteDoc(payoutRef).catch(() => {}),
+    deleteDoc(userRef).catch(() => {}),
+  ]);
+
+  try {
+    await deleteUser(fbUser);
+  } catch (err) {
+    if (err?.code === 'auth/requires-recent-login') {
+      if (userSnap?.exists()) {
+        await setDoc(userRef, {
+          ...userSnap.data(),
+          ratingAvg: 0,
+          ratingCount: 0,
+          restricted: false,
+          strikeCount: 0,
+        }).catch(() => {});
+      }
+      if (payoutSnap?.exists()) {
+        await setDoc(payoutRef, payoutSnap.data()).catch(() => {});
+      }
+      throw new Error(
+        'For your security, please log out, log back in, and then try deleting your account.'
+      );
+    }
+    throw err;
+  }
+
+  setDemoCurrentUid(null);
+  return { deleted: true };
 }

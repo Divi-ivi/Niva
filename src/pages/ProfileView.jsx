@@ -1,16 +1,15 @@
 import {
+  AlertTriangle,
   Bookmark,
   Briefcase,
   CheckCircle2,
   ClipboardList,
-  Edit3,
   FilePlus2,
-  LogOut,
   MapPin,
   Paperclip,
-  Phone,
   Plus,
   Search,
+  Settings,
   Trash2,
   X,
 } from 'lucide-react';
@@ -19,6 +18,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { Avatar } from '../components/people/Avatar';
 import { RatingStars } from '../components/people/RatingStars';
+import { SettingsModal } from '../components/people/SettingsModal';
 import { ReportBlockMenu } from '../components/safety/ReportBlockMenu';
 import { RestrictedAppealBanner } from '../components/safety/RestrictedAppealBanner';
 import { ProfileTrustBadge } from '../components/safety/VerifiedBadge';
@@ -29,14 +29,19 @@ import { Chip } from '../components/ui/Chip';
 import { Input } from '../components/ui/Input';
 import { useAuth } from '../context/AuthContext';
 import { useApplications } from '../hooks/useApplications';
+import { useInstallPrompt } from '../hooks/useInstallPrompt';
+import { useModalBehavior } from '../hooks/useModalBehavior';
 import { useProfile } from '../hooks/useProfile';
 import { useTasks } from '../hooks/useTasks';
 import { compressImageFile } from '../services/attachmentService';
+import { deleteAccountAndData } from '../services/authService';
 import { computeTopTagsFromReviews } from '../services/reviewService';
 import { isBlockedBetween } from '../services/safetyService';
 import {
   addPortfolioSample,
-  getPrivateUpiId,
+  exportUserData,
+  getProfileAvailability,
+  getProfilePrivacy,
   removePortfolioSample,
 } from '../services/userService';
 import {
@@ -75,7 +80,6 @@ export function ProfileView() {
     mode: 'worker',
     profile: isOwnProfile ? myProfile : null,
   });
-  const [ownUpiId, setOwnUpiId] = useState('');
   const [sectionTab, setSectionTab] = useState('portfolio'); // 'portfolio' | 'reviews'
   const [showAddSample, setShowAddSample] = useState(false);
   const [sampleTitle, setSampleTitle] = useState('');
@@ -83,7 +87,28 @@ export function ProfileView() {
   const [sampleImage, setSampleImage] = useState(null);
   const [sampleBusy, setSampleBusy] = useState(false);
   const [sampleError, setSampleError] = useState('');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportFeedback, setExportFeedback] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [deleteModalOpen, setDeleteModalOpen] = useState(false);
+  const [deleteConfirmText, setDeleteConfirmText] = useState('');
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
+  const deleteInputRef = useRef(null);
+  const deleteLockRef = useRef(false);
+  const { canInstall, isIosSafari, triggerInstall } = useInstallPrompt();
   const sampleFileRef = useRef(null);
+
+  const {
+    handleBackdropClick: handleDeleteBackdropClick,
+    handleContentClick: handleDeleteContentClick,
+  } = useModalBehavior({
+    isOpen: deleteModalOpen,
+    onClose: () => setDeleteModalOpen(false),
+    initialFocusRef: deleteInputRef,
+    busy: deleteBusy,
+  });
 
   const portfolioSamples = Array.isArray(profile?.portfolioItems)
     ? profile.portfolioItems
@@ -92,21 +117,12 @@ export function ProfileView() {
     profile?.uid && savedWorkers.some((w) => w.uid === profile.uid)
   );
 
-  useEffect(() => {
-    let active = true;
-    if (isOwnProfile && user?.uid) {
-      getPrivateUpiId(user.uid)
-        .then((saved) => {
-          if (active) setOwnUpiId(saved);
-        })
-        .catch(() => {});
-    } else {
-      setOwnUpiId('');
-    }
-    return () => {
-      active = false;
-    };
-  }, [isOwnProfile, user?.uid]);
+  const viewerPrivacy = getProfilePrivacy(profile);
+  const availabilityStatus = getProfileAvailability(profile);
+  const canShowCity = isOwnProfile || viewerPrivacy.showCity;
+  const canShowBio = isOwnProfile || viewerPrivacy.showBio;
+  const canShowSkills = isOwnProfile || viewerPrivacy.showSkills;
+  const canShowMode = isOwnProfile || viewerPrivacy.showMode;
 
   const isBlocked = !isOwnProfile && isBlockedBetween(myProfile, profile);
   const computedTags = computeTopTagsFromReviews(reviews, 5);
@@ -127,10 +143,76 @@ export function ProfileView() {
   const acceptedApps = myApplications.filter(
     (a) => a.status === APPLICATION_STATUSES.ACCEPTED
   ).length;
+  const hasRatings =
+    Number(profile?.ratingCount || 0) > 0 &&
+    Number(profile?.ratingAvg || 0) > 0;
 
   async function handleLogout() {
     await logout();
     navigate('/');
+  }
+
+  async function handleDownloadMyData() {
+    if (!user?.uid || exportBusy) return;
+    setExportBusy(true);
+    setExportError('');
+    setExportFeedback('');
+    try {
+      const bundle = await exportUserData(user.uid);
+      const json = JSON.stringify(bundle, null, 2);
+      const blob = new Blob([json], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'niva-my-data.json';
+      document.body.appendChild(anchor);
+      anchor.click();
+      document.body.removeChild(anchor);
+      setTimeout(() => {
+        if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(url);
+        }
+      }, 1000);
+      setExportFeedback('Your data has been downloaded as niva-my-data.json.');
+    } catch (err) {
+      setExportError(err.message || 'Could not export your data.');
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
+  function openDeleteModal() {
+    setDeleteConfirmText('');
+    setDeleteError('');
+    setDeleteModalOpen(true);
+  }
+
+  async function handleConfirmDeleteAccount(e) {
+    e.preventDefault();
+    if (
+      !user?.uid ||
+      deleteConfirmText.trim() !== 'DELETE' ||
+      deleteBusy ||
+      deleteLockRef.current
+    ) {
+      return;
+    }
+    deleteLockRef.current = true;
+    setDeleteBusy(true);
+    setDeleteError('');
+    try {
+      await deleteAccountAndData(user.uid);
+      setDeleteModalOpen(false);
+      await logout().catch(() => {});
+      navigate('/');
+    } catch (err) {
+      setDeleteError(
+        err.message || 'Could not delete your account. Please try again.'
+      );
+    } finally {
+      deleteLockRef.current = false;
+      setDeleteBusy(false);
+    }
   }
 
   async function handleSampleFileSelect(e) {
@@ -196,9 +278,31 @@ export function ProfileView() {
     <PageShell>
       <div className="page-narrow stack-md">
         {loading ? (
-          <Card large>
-            <p className="text-muted">Loading profile…</p>
-          </Card>
+          <div className="stack-md" aria-busy="true" aria-label="Loading profile">
+            <Card large className="stack-md" style={{ paddingTop: '18px' }}>
+              <div className="profile-header-identity">
+                <span
+                  className="skeleton-block skeleton-circle"
+                  style={{ width: '72px', height: '72px' }}
+                />
+                <div className="stack-sm" style={{ flex: 1, gap: '8px' }}>
+                  <span
+                    className="skeleton-block skeleton-bar"
+                    style={{ width: '48%', height: '22px' }}
+                  />
+                  <span
+                    className="skeleton-block skeleton-bar"
+                    style={{ width: '64%' }}
+                  />
+                </div>
+              </div>
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <span className="skeleton-block skeleton-pill" style={{ width: '90px' }} />
+                <span className="skeleton-block skeleton-pill" style={{ width: '74px' }} />
+                <span className="skeleton-block skeleton-pill" style={{ width: '82px' }} />
+              </div>
+            </Card>
+          </div>
         ) : error ? (
           <div className="notice notice--error">{error}</div>
         ) : isBlocked ? (
@@ -225,17 +329,13 @@ export function ProfileView() {
           <>
             {isOwnProfile && <RestrictedAppealBanner />}
 
-            <Card
-              large
-              className="stack-sm profile-header-card"
-              style={{ paddingTop: '18px' }}
-            >
+            <Card large className="profile-header-card">
               <div className="profile-header-top">
                 <div className="profile-header-identity">
-                  <Avatar src={profile.photoURL} name={profile.name} size={72} />
-                  <div className="stack-sm" style={{ gap: '4px', minWidth: 0 }}>
-                    <div className="row-wrap" style={{ gap: '6px' }}>
-                      <h1>{profile.name}</h1>
+                  <Avatar src={profile.photoURL} name={profile.name} size={64} />
+                  <div className="profile-header-meta">
+                    <div className="profile-header-name-row">
+                      <h1 className="profile-header-name">{profile.name}</h1>
                       {profile.phoneVerified ? (
                         <ProfileTrustBadge verified iconOnly />
                       ) : (
@@ -250,37 +350,59 @@ export function ProfileView() {
                       )}
                     </div>
 
-                    <div className="row-wrap" style={{ gap: '10px' }}>
-                      <RatingStars
-                        value={profile.ratingAvg}
-                        count={profile.ratingCount}
-                      />
-                      <span className="reliability-stat">
-                        {Number(
-                          profile.paidGigsCount ??
-                            profile.completedGigsCount ??
-                            profile.ratingCount ??
-                            0
-                        )}{' '}
-                        paid ·{' '}
-                        {Number(
-                          profile.completedGigsCount ?? profile.ratingCount ?? 0
-                        )}{' '}
-                        completed gigs
-                      </span>
-                    </div>
+                    {(hasRatings || availabilityStatus !== 'hidden') && (
+                      <div className="profile-meta-row">
+                        {hasRatings && (
+                          <RatingStars
+                            value={profile.ratingAvg}
+                            count={profile.ratingCount}
+                          />
+                        )}
+                        {availabilityStatus !== 'hidden' && (
+                          <>
+                            {hasRatings && (
+                              <span
+                                className="profile-meta-sep"
+                                aria-hidden="true"
+                              >
+                                ·
+                              </span>
+                            )}
+                            <span
+                              className={`availability-indicator availability-indicator--inline availability-indicator--${availabilityStatus}`}
+                            >
+                              <span
+                                className="availability-indicator__dot"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                {availabilityStatus === 'unavailable'
+                                  ? 'Unavailable'
+                                  : 'Available'}
+                              </span>
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    )}
                   </div>
                 </div>
 
                 {isOwnProfile ? (
-                  <Link
-                    to="/profile/edit"
+                  <button
+                    type="button"
                     className="profile-edit-icon-btn"
-                    title="Edit profile"
-                    aria-label="Edit profile"
+                    title="Settings"
+                    aria-label="Settings"
+                    aria-expanded={settingsOpen}
+                    onClick={() => {
+                      setExportFeedback('');
+                      setExportError('');
+                      setSettingsOpen(true);
+                    }}
                   >
-                    <Edit3 size={18} strokeWidth={2} aria-hidden="true" />
-                  </Link>
+                    <Settings size={18} strokeWidth={2} aria-hidden="true" />
+                  </button>
                 ) : (
                   <div className="row-wrap" style={{ gap: '8px' }}>
                     {user?.uid && (
@@ -318,67 +440,53 @@ export function ProfileView() {
                 )}
               </div>
 
-              {(profile.city ||
-                profile.workMode ||
+              {((canShowCity && profile.city) ||
+                canShowMode ||
                 topTags.length > 0 ||
-                profile.skills?.length > 0) && (
-                <div className="row-wrap" style={{ gap: '8px' }}>
-                  {profile.city && (
+                (canShowSkills && profile.skills?.length > 0)) && (
+                <div className="profile-tags-row">
+                  {canShowCity && profile.city && (
                     <Badge variant="city">
                       <MapPin size={14} strokeWidth={2} />
                       <span>{profile.city}</span>
                     </Badge>
                   )}
-                  <Badge variant={profile.workMode === 'online' ? 'online' : 'city'}>
-                    {formatModeLabel(profile.workMode, profile.city)}
-                  </Badge>
+                  {canShowMode && (
+                    <span className="profile-mode-tag">
+                      {formatModeLabel(profile.workMode)}
+                    </span>
+                  )}
+                  {canShowSkills &&
+                    profile.skills?.map((skill) => (
+                      <Chip key={`skill-${skill}`} isStatic>
+                        {skill}
+                      </Chip>
+                    ))}
                   {topTags.map((tag) => (
                     <Chip key={`tag-${tag}`} isStatic>
                       {tag}
                     </Chip>
                   ))}
-                  {profile.skills?.map((skill) => (
-                    <Chip key={`skill-${skill}`} isStatic>
-                      {skill}
-                    </Chip>
-                  ))}
-                </div>
-              )}
-
-              {isOwnProfile && (
-                <div
-                  className="row-between"
-                  style={{
-                    flexWrap: 'wrap',
-                    gap: '8px',
-                    paddingTop: '10px',
-                    borderTop: '1px solid rgba(214, 201, 184, 0.65)',
-                  }}
-                >
-                  <span className="text-small text-muted">
-                    Private UPI ID: <strong>{ownUpiId || 'Not added yet'}</strong>{' '}
-                    (<Link to="/profile/edit">Edit</Link>)
-                  </span>
-                  {!profile.phoneVerified && (
-                    <Link
-                      to="/verify-phone"
-                      className="niva-btn niva-btn--primary niva-btn--sm"
-                    >
-                      <Phone size={16} strokeWidth={2} />
-                      <span>Verify email</span>
-                    </Link>
-                  )}
                 </div>
               )}
             </Card>
 
             {/* Bio card */}
-            <Card large className="stack-sm">
-              <h3>About</h3>
-              <p className={profile.bio ? '' : 'text-muted'}>
-                {profile.bio || 'No bio added yet.'}
-              </p>
-            </Card>
+            {canShowBio && (
+              <Card large className="stack-sm">
+                <div className="row-between">
+                  <h3>About</h3>
+                  {isOwnProfile && !viewerPrivacy.showBio && (
+                    <span className="text-small text-muted">
+                      Hidden from public
+                    </span>
+                  )}
+                </div>
+                <p className={profile.bio ? '' : 'text-muted'}>
+                  {profile.bio || 'No bio added yet.'}
+                </p>
+              </Card>
+            )}
             {isOwnProfile && (
               <Card large className="stack-md">
                 <h3>Your gig dashboard</h3>
@@ -763,18 +871,113 @@ export function ProfileView() {
                 )}
               </Card>
             )}
-
-            {isOwnProfile && (
-              <div style={{ display: 'flex', justifyContent: 'flex-start' }}>
-                <Button variant="outline" size="sm" onClick={handleLogout}>
-                  <LogOut size={18} strokeWidth={2} />
-                  <span>Log out</span>
-                </Button>
-              </div>
-            )}
           </>
         )}
       </div>
+
+      {isOwnProfile && (
+        <SettingsModal
+          isOpen={settingsOpen}
+          onClose={() => setSettingsOpen(false)}
+          user={user}
+          profile={myProfile || profile}
+          refreshProfile={async (targetUid) => {
+            await Promise.all([
+              refreshProfile?.(targetUid || user?.uid),
+              refresh?.(),
+            ]);
+          }}
+          canInstall={canInstall}
+          isIosSafari={isIosSafari}
+          onTriggerInstall={triggerInstall}
+          exportBusy={exportBusy}
+          exportFeedback={exportFeedback}
+          exportError={exportError}
+          onDownloadData={handleDownloadMyData}
+          onLogout={async () => {
+            setSettingsOpen(false);
+            await handleLogout();
+          }}
+          onRequestDelete={() => {
+            setSettingsOpen(false);
+            openDeleteModal();
+          }}
+        />
+      )}
+
+      {deleteModalOpen && (
+        <div
+          className="drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete account"
+          onClick={handleDeleteBackdropClick}
+        >
+          <form
+            className="drawer-panel stack-md"
+            onSubmit={handleConfirmDeleteAccount}
+            onClick={handleDeleteContentClick}
+          >
+            <div className="row-between">
+              <h2>Delete account</h2>
+              <button
+                type="button"
+                className="niva-btn niva-btn--ghost niva-btn--sm"
+                aria-label="Close delete account dialog"
+                disabled={deleteBusy}
+                onClick={() => setDeleteModalOpen(false)}
+              >
+                <X size={20} strokeWidth={2} />
+              </button>
+            </div>
+
+            <div className="notice notice--error" role="note">
+              <AlertTriangle size={18} strokeWidth={2} aria-hidden="true" />
+              <span className="text-small">
+                This permanently deletes your Niva profile, saved alerts, and
+                account sign-in. This action cannot be undone.
+              </span>
+            </div>
+
+            <Input
+              id="delete-account-confirm"
+              label='Type "DELETE" to confirm'
+              inputRef={deleteInputRef}
+              placeholder="DELETE"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+            />
+
+            {deleteError && (
+              <div className="notice notice--error" role="alert">
+                {deleteError}
+              </div>
+            )}
+
+            <div className="row-wrap" style={{ justifyContent: 'flex-end' }}>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={deleteBusy}
+                onClick={() => setDeleteModalOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                className="profile-delete-confirm-btn"
+                aria-busy={deleteBusy}
+                disabled={deleteBusy || deleteConfirmText.trim() !== 'DELETE'}
+              >
+                {deleteBusy ? 'Deleting...' : 'Permanently delete account'}
+              </Button>
+            </div>
+          </form>
+        </div>
+      )}
     </PageShell>
   );
 }

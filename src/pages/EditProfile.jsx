@@ -1,5 +1,5 @@
-import { ShieldCheck } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ShieldAlert } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { StickyCta } from '../components/layout/StickyCta';
@@ -11,12 +11,20 @@ import { Input } from '../components/ui/Input';
 import { SkillChips } from '../components/ui/SkillChips';
 import { useAuth } from '../context/AuthContext';
 import {
+  DEFAULT_AVAILABILITY,
   getPrivateUpiId,
+  getProfileAvailability,
   savePrivateUpiId,
   updateUserProfile,
   uploadAvatar,
 } from '../services/userService';
-import { CITIES, MAX_BIO_LENGTH, WORK_MODES } from '../utils/constants';
+import {
+  AVAILABILITY_OPTIONS,
+  CITIES,
+  MAX_BIO_LENGTH,
+  MAX_SKILLS,
+  WORK_MODES,
+} from '../utils/constants';
 import { validateProfileForm } from '../utils/validators';
 
 export function EditProfile() {
@@ -27,12 +35,14 @@ export function EditProfile() {
   const [city, setCity] = useState('');
   const [bio, setBio] = useState('');
   const [workMode, setWorkMode] = useState('both');
+  const [availability, setAvailability] = useState(DEFAULT_AVAILABILITY);
   const [skills, setSkills] = useState([]);
   const [photoURL, setPhotoURL] = useState('');
   const [upiId, setUpiId] = useState('');
 
   const [errors, setErrors] = useState({});
   const [saving, setSaving] = useState(false);
+  const submitLockRef = useRef(false);
   const [uploading, setUploading] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -44,6 +54,7 @@ export function EditProfile() {
       setCity(profile.city || '');
       setBio(profile.bio || '');
       setWorkMode(profile.workMode || 'both');
+      setAvailability(getProfileAvailability(profile));
       setSkills(Array.isArray(profile.skills) ? profile.skills : []);
       setPhotoURL(profile.photoURL || '');
     }
@@ -76,6 +87,7 @@ export function EditProfile() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (saving || submitLockRef.current) return;
     setStatusMsg('');
     setErrorMsg('');
 
@@ -83,6 +95,7 @@ export function EditProfile() {
     setErrors(check.errors);
     if (!check.valid) return;
 
+    submitLockRef.current = true;
     setSaving(true);
     try {
       await updateUserProfile(user.uid, {
@@ -90,6 +103,7 @@ export function EditProfile() {
         city,
         bio,
         workMode,
+        availability,
         skills,
       });
       await savePrivateUpiId(user.uid, upiId);
@@ -98,15 +112,20 @@ export function EditProfile() {
     } catch (err) {
       setErrorMsg(err.message || 'Could not save profile.');
     } finally {
+      submitLockRef.current = false;
       setSaving(false);
     }
   }
 
   return (
     <PageShell hasStickyCta>
-      <div className="page-narrow">
+      <div className="edit-profile-wrap">
         <Card large>
-          <form id="edit-profile-form" className="stack-md" onSubmit={handleSubmit}>
+          <form
+            id="edit-profile-form"
+            className="stack-lg edit-profile-form"
+            onSubmit={handleSubmit}
+          >
             <div className="row-between">
               <h1>Edit profile</h1>
               <Link to={`/profile/${user?.uid}`} className="text-small">
@@ -129,32 +148,36 @@ export function EditProfile() {
               </div>
             </div>
 
-            <Input
-              id="edit-name"
-              label="Display name"
-              value={name}
-              error={errors.name}
-              onChange={(e) => setName(e.target.value)}
-            />
+            <div className="form-grid-2">
+              <Input
+                id="edit-name"
+                label="Display name"
+                value={name}
+                error={errors.name}
+                onChange={(e) => setName(e.target.value)}
+              />
 
-            <Input
-              id="edit-city"
-              as="select"
-              label="City"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-            >
-              <option value="">Select your city</option>
-              {CITIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </Input>
+              <Input
+                id="edit-city"
+                as="select"
+                label="City"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+              >
+                <option value="">Select your city</option>
+                {CITIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </Input>
+            </div>
 
             <Input
               id="edit-bio"
               as="textarea"
+              rows={3}
+              className="edit-profile-bio"
               label="Short bio"
               rightLabel={`${bio.length}/${MAX_BIO_LENGTH}`}
               placeholder="Tell others a bit about your experience or availability…"
@@ -165,8 +188,27 @@ export function EditProfile() {
             />
 
             <div className="niva-field">
+              <span className="niva-label">Availability</span>
+              <div className="segmented segmented--compact">
+                {AVAILABILITY_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={availability === opt.value}
+                    className={`segmented__btn ${
+                      availability === opt.value ? 'segmented__btn--active' : ''
+                    }`}
+                    onClick={() => setAvailability(opt.value)}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="niva-field">
               <span className="niva-label">Preferred mode</span>
-              <div className="segmented">
+              <div className="segmented segmented--compact">
                 {WORK_MODES.map((m) => (
                   <button
                     key={m.value}
@@ -183,27 +225,35 @@ export function EditProfile() {
             </div>
 
             <div className="niva-field">
-              <span className="niva-label">Skills</span>
-              <SkillChips value={skills} onChange={setSkills} />
+              <div className="niva-field__header">
+                <span className="niva-label">Skills</span>
+                <span className="text-small text-muted">
+                  {skills.length}/{MAX_SKILLS} selected
+                  {skills.length >= MAX_SKILLS ? ' · Up to 5 skills' : ''}
+                </span>
+              </div>
+              <SkillChips value={skills} onChange={setSkills} hideCounter />
             </div>
 
             <Input
               id="edit-upi-id"
               label="UPI ID (optional, private)"
               placeholder="e.g. name@upi or phone@ybl"
-              hint="Used so posters can pay you directly via UPI. Revealed only to posters who accept your application."
+              hint="Revealed only to posters who accept your application."
               value={upiId}
               error={errors.upiId}
               onChange={(e) => setUpiId(e.target.value)}
             />
 
-            <div className="notice notice--info row-between" style={{ flexWrap: 'wrap' }}>
-              <div className="row-wrap">
-                <ShieldCheck size={20} strokeWidth={2} color="#4F7A65" />
+            <div className="notice notice--info row-between verify-status-row">
+              <div className="row-wrap" style={{ gap: '8px' }}>
                 {profile?.phoneVerified ? (
                   <VerifiedBadge showDemoHint />
                 ) : (
-                  <span className="text-small">Account not verified yet</span>
+                  <>
+                    <ShieldAlert size={18} strokeWidth={2} color="#9A6D1B" />
+                    <span className="text-small">Account not verified yet</span>
+                  </>
                 )}
               </div>
               <Link to="/verify-phone" className="niva-btn niva-btn--outline niva-btn--sm">
@@ -220,9 +270,10 @@ export function EditProfile() {
                 form="edit-profile-form"
                 variant="primary"
                 fullWidth
-                loading={saving}
+                aria-busy={saving}
+                disabled={saving}
               >
-                Save profile
+                {saving ? 'Saving...' : 'Save profile'}
               </Button>
             </StickyCta>
           </form>

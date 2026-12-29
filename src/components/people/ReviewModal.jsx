@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useState } from 'react';
+import { useModalBehavior } from '../../hooks/useModalBehavior';
 import { normalizeQuickTags, submitReview } from '../../services/reviewService';
 import { Avatar } from './Avatar';
 import { RatingStars } from './RatingStars';
@@ -110,6 +111,11 @@ export function ReviewModal({
   isTaskPoster = false,
   onSubmitted,
 }) {
+  const { handleBackdropClick, handleContentClick } = useModalBehavior({
+    isOpen: Boolean(isOpen && task),
+    onClose,
+  });
+
   if (!isOpen || !task) return null;
 
   return (
@@ -118,8 +124,9 @@ export function ReviewModal({
       role="dialog"
       aria-modal="true"
       aria-label="Leave a review"
+      onClick={handleBackdropClick}
     >
-      <div className="drawer-panel stack-md">
+      <div className="drawer-panel stack-md" onClick={handleContentClick}>
         <div className="row-between">
           <div className="stack-sm" style={{ gap: '2px' }}>
             <h2>Leave a review</h2>

@@ -1,6 +1,7 @@
 import { Ban, Flag, MoreVertical, X } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useModalBehavior } from '../../hooks/useModalBehavior';
 import { blockUser, createReport } from '../../services/safetyService';
 import { REPORT_REASONS } from '../../utils/constants';
 import { Button } from '../ui/Button';
@@ -21,11 +22,34 @@ export function ReportBlockMenu({
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState('');
   const [error, setError] = useState('');
+  const detailsRef = useRef(null);
+  const submitLockRef = useRef(false);
+
+  const {
+    handleBackdropClick: handleReportBackdropClick,
+    handleContentClick: handleReportContentClick,
+  } = useModalBehavior({
+    isOpen: mode === 'report',
+    onClose: () => setMode(null),
+    initialFocusRef: detailsRef,
+    busy: submitting,
+  });
+
+  const {
+    handleBackdropClick: handleBlockBackdropClick,
+    handleContentClick: handleBlockContentClick,
+  } = useModalBehavior({
+    isOpen: mode === 'block',
+    onClose: () => setMode(null),
+    busy: submitting,
+  });
 
   if (!user || !targetUserId || user.uid === targetUserId) return null;
 
   async function handleSubmitReport(e) {
     e.preventDefault();
+    if (submitting || submitLockRef.current) return;
+    submitLockRef.current = true;
     setSubmitting(true);
     setError('');
     try {
@@ -42,11 +66,14 @@ export function ReportBlockMenu({
     } catch (err) {
       setError(err.message || 'Could not submit report.');
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   }
 
   async function handleConfirmBlock() {
+    if (submitting || submitLockRef.current) return;
+    submitLockRef.current = true;
     setSubmitting(true);
     setError('');
     try {
@@ -58,6 +85,7 @@ export function ReportBlockMenu({
     } catch (err) {
       setError(err.message || 'Could not block user.');
     } finally {
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   }
@@ -138,9 +166,16 @@ export function ReportBlockMenu({
           role="dialog"
           aria-modal="true"
           aria-label={taskId ? 'Report gig' : 'Report user'}
-          onClick={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation();
+            handleReportBackdropClick(e);
+          }}
         >
-          <form className="drawer-panel stack-md" onSubmit={handleSubmitReport}>
+          <form
+            className="drawer-panel stack-md"
+            onSubmit={handleSubmitReport}
+            onClick={handleReportContentClick}
+          >
             <div className="row-between">
               <h3>{taskId ? 'Report gig' : `Report ${targetName}`}</h3>
               <button
@@ -175,6 +210,7 @@ export function ReportBlockMenu({
               id="report-details"
               as="textarea"
               label="What happened? (optional)"
+              inputRef={detailsRef}
               placeholder="Share brief context so our team can review."
               value={details}
               maxLength={500}
@@ -184,11 +220,16 @@ export function ReportBlockMenu({
             {error && <div className="notice notice--error">{error}</div>}
 
             <div className="row-wrap">
-              <Button variant="soft" onClick={() => setMode(null)}>
+              <Button variant="soft" onClick={() => setMode(null)} disabled={submitting}>
                 Cancel
               </Button>
-              <Button type="submit" variant="danger" loading={submitting}>
-                Submit report
+              <Button
+                type="submit"
+                variant="danger"
+                aria-busy={submitting}
+                disabled={submitting}
+              >
+                {submitting ? 'Submitting...' : 'Submit report'}
               </Button>
             </div>
           </form>
@@ -196,8 +237,17 @@ export function ReportBlockMenu({
       )}
 
       {mode === 'block' && (
-        <div className="drawer-backdrop" role="dialog" aria-modal="true" aria-label="Block user">
-          <div className="drawer-panel stack-md">
+        <div
+          className="drawer-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Block user"
+          onClick={(e) => {
+            e.stopPropagation();
+            handleBlockBackdropClick(e);
+          }}
+        >
+          <div className="drawer-panel stack-md" onClick={handleBlockContentClick}>
             <div className="row-between">
               <h3>Block {targetName}?</h3>
               <button

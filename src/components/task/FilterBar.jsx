@@ -1,4 +1,4 @@
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { Bell, Search, SlidersHorizontal } from 'lucide-react';
 import { Button } from '../ui/Button';
 
 export function FilterBar({
@@ -8,6 +8,9 @@ export function FilterBar({
   onToggleOnlineOnly,
   onOpenDrawer,
   activeDrawerCount = 0,
+  showNotifyMe = false,
+  onNotifyMe = null,
+  savingAlert = false,
 }) {
   return (
     <div className="filter-bar">
@@ -48,6 +51,19 @@ export function FilterBar({
               <span className="niva-switch__thumb" />
             </span>
           </button>
+
+          {showNotifyMe && onNotifyMe && (
+            <Button
+              variant="outline"
+              size="sm"
+              loading={savingAlert}
+              onClick={() => onNotifyMe()}
+              title="Save alert for these filters"
+            >
+              <Bell size={16} strokeWidth={2} />
+              <span>Notify me</span>
+            </Button>
+          )}
 
           <Button
             variant={activeDrawerCount > 0 ? 'primary' : 'soft'}

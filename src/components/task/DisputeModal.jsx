@@ -1,5 +1,6 @@
 import { AlertTriangle, Paperclip, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useModalBehavior } from '../../hooks/useModalBehavior';
 import { compressImageFile } from '../../services/attachmentService';
 import { createDispute } from '../../services/disputeService';
 import {
@@ -35,6 +36,12 @@ export function DisputeModal({
     setScreenshot(null);
     setError('');
   }, [isOpen, viewerRole]);
+
+  const { handleBackdropClick, handleContentClick } = useModalBehavior({
+    isOpen: Boolean(isOpen && application),
+    onClose,
+    busy: submitting,
+  });
 
   if (!isOpen || !application) return null;
 
@@ -92,11 +99,13 @@ export function DisputeModal({
       role="dialog"
       aria-modal="true"
       aria-label="Report an issue"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
-      }}
+      onClick={handleBackdropClick}
     >
-      <form className="drawer-panel stack-md" onSubmit={handleSubmit}>
+      <form
+        className="drawer-panel stack-md"
+        onSubmit={handleSubmit}
+        onClick={handleContentClick}
+      >
         <div className="row-between">
           <h2>Report an issue</h2>
           <button

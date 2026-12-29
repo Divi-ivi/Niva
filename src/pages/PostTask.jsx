@@ -1,5 +1,5 @@
 import { ArrowLeft } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
 import { StickyCta } from '../components/layout/StickyCta';
@@ -12,14 +12,17 @@ import { Input } from '../components/ui/Input';
 import { useAuth } from '../context/AuthContext';
 import { createTask, getTaskById, updateTask } from '../services/taskService';
 import {
+  INDIA_STATES_CITIES,
+  STATES,
+  getCitiesForState,
+} from '../data/locations';
+import {
   CATEGORIES,
   CATEGORY_DEFAULT_RISK,
   HANDOFF_TYPES,
-  INDIA_STATES_CITIES,
   PAY_TYPES,
   PAYMENT_MODES,
   RISK_LEVELS,
-  STATES,
   TASK_MODES,
 } from '../utils/constants';
 import { formatRiskLabel } from '../utils/format';
@@ -27,6 +30,7 @@ import {
   deriveTaskRisk,
   inferStateFromCity,
   isDateDueToday,
+  isTaskExpired,
   normalizeDateToYmd,
   taskNeedsLocation,
   validateTaskForm,
@@ -74,10 +78,13 @@ export function PostTask() {
   const [attachmentFiles, setAttachmentFiles] = useState([]);
 
   const [loadingInitial, setLoadingInitial] = useState(Boolean(sourceTaskId));
+  const [needsFreshDatePrompt, setNeedsFreshDatePrompt] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState('');
   const [loading, setLoading] = useState(false);
+  const submitLockRef = useRef(false);
+  const dateInputRef = useRef(null);
 
   useEffect(() => {
     let active = true;
@@ -116,14 +123,29 @@ export function PostTask() {
         const sourceDateYmd = normalizeDateToYmd(fetched.date);
         const sourceDueYmd = normalizeDateToYmd(fetched.dueDate);
         const todayYmd = normalizeDateToYmd(new Date());
+        const sourceIsPastOrExpired = Boolean(
+          (sourceDateYmd && sourceDateYmd < todayYmd) ||
+            (sourceDueYmd && sourceDueYmd < todayYmd) ||
+            isTaskExpired(fetched)
+        );
         if (isDuplicateMode) {
-          setDate(sourceDateYmd && sourceDateYmd >= todayYmd ? sourceDateYmd : todayYmd);
-          setDueDate(
-            sourceDueYmd && sourceDueYmd >= todayYmd ? sourceDueYmd : ''
-          );
+          if (sourceIsPastOrExpired) {
+            setDate('');
+            setDueDate('');
+            setNeedsFreshDatePrompt(true);
+          } else {
+            setDate(
+              sourceDateYmd && sourceDateYmd >= todayYmd ? sourceDateYmd : todayYmd
+            );
+            setDueDate(
+              sourceDueYmd && sourceDueYmd >= todayYmd ? sourceDueYmd : ''
+            );
+            setNeedsFreshDatePrompt(false);
+          }
         } else {
           setDate(sourceDateYmd || fetched.date || '');
           setDueDate(sourceDueYmd || '');
+          setNeedsFreshDatePrompt(false);
         }
 
         setWorkMode(mode);
@@ -206,8 +228,14 @@ export function PostTask() {
     };
   }, [sourceTaskId, profile, isEditMode, isDuplicateMode]);
 
+  useEffect(() => {
+    if (!loadingInitial && needsFreshDatePrompt && dateInputRef.current) {
+      dateInputRef.current.focus?.();
+    }
+  }, [loadingInitial, needsFreshDatePrompt]);
+
   const needsLocation = taskNeedsLocation(workMode, hasPhysicalHandoff);
-  const availableCities = state ? INDIA_STATES_CITIES[state] || [] : [];
+  const availableCities = getCitiesForState(state);
   const isCustomCityMode = state === 'Other' || city === 'Other';
   const resolvedCity = isCustomCityMode ? customCity.trim() : city;
 
@@ -248,9 +276,12 @@ export function PostTask() {
   }
 
   function handleStateChange(nextState) {
+    const validCities = getCitiesForState(nextState);
     setState(nextState);
-    setCity('');
-    setCustomCity('');
+    if (city !== 'Other' && !validCities.includes(city)) {
+      setCity('');
+      setCustomCity('');
+    }
     setErrors((prev) => {
       const next = { ...prev };
       delete next.state;
@@ -266,6 +297,7 @@ export function PostTask() {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (loading || submitLockRef.current) return;
     setSubmitError('');
 
     const payload = {
@@ -310,6 +342,7 @@ export function PostTask() {
     setErrors(check.errors);
     if (!check.valid) return;
 
+    submitLockRef.current = true;
     setLoading(true);
     try {
       if (isEditMode) {
@@ -323,6 +356,7 @@ export function PostTask() {
         err.message || (isEditMode ? 'Could not save changes.' : 'Could not post gig.')
       );
     } finally {
+      submitLockRef.current = false;
       setLoading(false);
     }
   }
@@ -439,9 +473,19 @@ export function PostTask() {
                   id="task-date"
                   type="date"
                   label="Date"
+                  inputRef={dateInputRef}
+                  className={
+                    needsFreshDatePrompt && !date ? 'repost-date-highlight' : ''
+                  }
+                  hint={
+                    needsFreshDatePrompt && !date ? 'Pick a new date to repost' : ''
+                  }
                   value={date}
                   error={errors.date}
-                  onChange={(e) => setDate(e.target.value)}
+                  onChange={(e) => {
+                    setDate(e.target.value);
+                    if (e.target.value) setNeedsFreshDatePrompt(false);
+                  }}
                 />
 
                 <Input
@@ -539,6 +583,9 @@ export function PostTask() {
                           {s}
                         </option>
                       ))}
+                      {state && !STATES.includes(state) && (
+                        <option value={state}>{state}</option>
+                      )}
                     </Input>
 
                     {state !== 'Other' ? (
@@ -560,7 +607,7 @@ export function PostTask() {
                             {c}
                           </option>
                         ))}
-                        {state && <option value="Other">Other city</option>}
+                        {state && <option value="Other">Other</option>}
                       </Input>
                     ) : (
                       <Input
@@ -822,10 +869,16 @@ export function PostTask() {
                   form="post-task-form"
                   variant="primary"
                   className="post-submit-btn"
-                  loading={loading}
-                  disabled={Boolean(profile?.restricted)}
+                  aria-busy={loading}
+                  disabled={Boolean(profile?.restricted) || loading}
                 >
-                  {isEditMode ? 'Save changes' : 'Post gig'}
+                  {loading
+                    ? isEditMode
+                      ? 'Saving...'
+                      : 'Posting...'
+                    : isEditMode
+                    ? 'Save changes'
+                    : 'Post gig'}
                 </Button>
               </div>
             </StickyCta>

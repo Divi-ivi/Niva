@@ -12,6 +12,7 @@ import { db, shouldUseFirestore } from '../firebase';
 import { APPEAL_WINDOW_DAYS, TASK_STATUSES } from '../utils/constants';
 import { toJsDate } from '../utils/format';
 import { loadDemoDb, saveDemoDb } from './demoStore';
+import { fetchFeedbackEntries } from './feedbackService';
 import { createNotification, NOTIFICATION_TYPES } from './notificationService';
 import { getUsersMap } from './userService';
 
@@ -74,6 +75,8 @@ export async function fetchAdminDashboardData() {
       gigTitle: store.tasks?.[d.gigId]?.title || 'Gig listing',
     }));
 
+    const feedbackList = await fetchFeedbackEntries();
+
     return {
       flaggedGigs,
       archivedGigs,
@@ -82,10 +85,11 @@ export async function fetchAdminDashboardData() {
       resolvedAppeals: enrichedAppeals.filter((a) => a.status !== 'pending'),
       openDisputes: enrichedDisputes.filter((d) => d.status === 'open'),
       resolvedDisputes: enrichedDisputes.filter((d) => d.status !== 'open'),
+      feedbackList,
     };
   }
 
-  const [hiddenSnap, reviewedSnap, restrictedSnap, appealsSnap, disputesSnap] =
+  const [hiddenSnap, reviewedSnap, restrictedSnap, appealsSnap, disputesSnap, feedbackList] =
     await Promise.all([
       getDocs(
         query(collection(db, 'tasks'), where('status', '==', TASK_STATUSES.HIDDEN))
@@ -96,6 +100,7 @@ export async function fetchAdminDashboardData() {
       getDocs(query(collection(db, 'users'), where('restricted', '==', true))),
       getDocs(collection(db, 'appeals')),
       getDocs(collection(db, 'disputes')),
+      fetchFeedbackEntries().catch(() => []),
     ]);
 
   const hiddenList = hiddenSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -156,6 +161,7 @@ export async function fetchAdminDashboardData() {
     resolvedAppeals: enrichedAppeals.filter((a) => a.status !== 'pending'),
     openDisputes: enrichedDisputes.filter((d) => d.status === 'open'),
     resolvedDisputes: enrichedDisputes.filter((d) => d.status !== 'open'),
+    feedbackList,
   };
 }
 

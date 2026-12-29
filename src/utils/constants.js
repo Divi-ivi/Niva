@@ -52,52 +52,49 @@ export const CATEGORY_DEFAULT_RISK = {
 
 export const STARTER_SKILLS = [
   'Canva',
-  'Baking',
   'Tutoring',
+  'Reel Editing',
+  'Excel',
+  'Baking',
   'Errands',
+  'Photography',
   'Data Entry',
-  'Painting',
-  'Cleaning',
-  'Crafts',
-  'Pet Care',
+  'Writing',
+  'Event Help',
+  'Coding',
+  'Design',
 ];
 
-export const INDIA_STATES_CITIES = {
-  Rajasthan: ['Jaipur', 'Kota', 'Jodhpur', 'Udaipur', 'Ajmer', 'Bikaner'],
-  Karnataka: ['Bengaluru', 'Mysuru', 'Mangaluru', 'Hubballi'],
-  Maharashtra: ['Mumbai', 'Pune', 'Nagpur', 'Nashik'],
-  Delhi: ['New Delhi', 'Delhi', 'Noida', 'Gurugram'],
-  Telangana: ['Hyderabad', 'Warangal'],
-  'Tamil Nadu': ['Chennai', 'Coimbatore', 'Madurai'],
-  Gujarat: ['Ahmedabad', 'Surat', 'Vadodara'],
-  'West Bengal': ['Kolkata', 'Siliguri'],
-  'Uttar Pradesh': ['Lucknow', 'Noida', 'Varanasi', 'Kanpur'],
-  'Madhya Pradesh': ['Indore', 'Bhopal'],
-  Kerala: ['Kochi', 'Thiruvananthapuram'],
-  Other: [],
+export const MAX_SKILLS = 5;
+
+import {
+  ALL_CITIES,
+  CITIES,
+  CITY_TO_STATE,
+  INDIA_STATES_CITIES,
+  STATES,
+  getCitiesForState,
+} from '../data/locations';
+
+export {
+  ALL_CITIES,
+  CITIES,
+  CITY_TO_STATE,
+  INDIA_STATES_CITIES,
+  STATES,
+  getCitiesForState,
 };
-
-export const STATES = Object.keys(INDIA_STATES_CITIES);
-
-export const CITY_TO_STATE = Object.entries(INDIA_STATES_CITIES).reduce(
-  (acc, [stateName, cities]) => {
-    cities.forEach((cityName) => {
-      if (!acc[cityName]) acc[cityName] = stateName;
-    });
-    return acc;
-  },
-  {}
-);
-
-export const CITIES = [
-  ...new Set(Object.values(INDIA_STATES_CITIES).flat()),
-  'Other',
-];
 
 export const WORK_MODES = [
   { value: 'online', label: 'Online' },
   { value: 'offline', label: 'Offline' },
   { value: 'both', label: 'Both' },
+];
+
+export const AVAILABILITY_OPTIONS = [
+  { value: 'available', label: 'Available' },
+  { value: 'unavailable', label: 'Unavailable' },
+  { value: 'hidden', label: "Don't show" },
 ];
 
 export const TASK_MODES = [
@@ -198,6 +195,14 @@ export const REPORT_REASONS = [
   'Unsafe / inappropriate',
   'Misleading pay',
   'Minor safety concern',
+  'Other',
+];
+
+export const USER_REPORT_REASONS = [
+  'Harassment',
+  'Spam',
+  'Payment scam',
+  'Inappropriate content',
   'Other',
 ];
 

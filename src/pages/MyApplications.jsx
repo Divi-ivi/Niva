@@ -55,6 +55,7 @@ export function MyApplications() {
     savedGigIds,
     notifications,
     unreadChatAppIds,
+    unreadChatCountByApp,
     toggleSaveGig,
   } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -411,12 +412,19 @@ export function MyApplications() {
                         >
                           <MessageSquare size={16} strokeWidth={2} />
                           <span>Chat</span>
-                          {unreadChatAppIds.includes(app.id) && (
+                          {(unreadChatCountByApp?.[app.id] > 0 ||
+                            unreadChatAppIds.includes(app.id)) && (
                             <span
-                              className="chat-btn__unread-dot"
-                              title="Unread message"
+                              className="chat-btn__unread-badge chat-btn__unread-dot"
+                              title={
+                                unreadChatCountByApp?.[app.id] > 0
+                                  ? `${unreadChatCountByApp[app.id]} unread`
+                                  : 'Unread message'
+                              }
                               aria-hidden="true"
-                            />
+                            >
+                              {unreadChatCountByApp?.[app.id] || 1}
+                            </span>
                           )}
                         </Button>
                       )}

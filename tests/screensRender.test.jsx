@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
-import { resetDemoDb } from '../src/services/demoStore';
+import { __resetInstallPromptForTests } from '../src/hooks/useInstallPrompt';
+import { __resetModalBehaviorForTests } from '../src/hooks/useModalBehavior';
+import { loadDemoDb, resetDemoDb } from '../src/services/demoStore';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
@@ -16,9 +18,13 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     localStorage.clear();
     sessionStorage.clear();
     resetDemoDb();
+    __resetInstallPromptForTests();
+    __resetModalBehaviorForTests();
   });
 
   afterEach(() => {
+    document.documentElement.removeAttribute('data-theme');
+    document.documentElement.classList.remove('dark');
     globalThis.fetch = ORIGINAL_FETCH;
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
@@ -49,7 +55,11 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     cleanup();
 
     setupCleanRoute('/this-does-not-exist');
-    expect(screen.getByText('This page wandered off')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Page not found' })).toBeTruthy();
+    expect(
+      screen.getByText('This gig or link may have been moved or removed.')
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Back to Browse' })).toBeTruthy();
   });
 
   it('requires email verification after signup, blocks Browse/Post/Apply until verified, and enforces 12-14 safety mode', async () => {
@@ -238,9 +248,18 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     expect(screen.queryByText(/Future scope/i)).toBeNull();
     expect(screen.getByText('Coming Soon')).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Account' })).toBeNull();
-    expect(screen.getByText(/Private UPI ID:/i)).toBeTruthy();
+    expect(screen.queryByText(/Private UPI ID:/i)).toBeNull();
+    expect(screen.queryByLabelText('Profile statistics')).toBeNull();
+    expect(screen.queryByText(/completed · .* paid/i)).toBeNull();
     expect(screen.queryByRole('link', { name: 'Safety guide' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Log out' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole(
+        'button',
+        { name: 'Log out' }
+      )
+    ).toBeTruthy();
   });
 
   it('lets a single account both post gigs and apply to others while hiding Apply on own gigs', async () => {
@@ -1104,8 +1123,11 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
     await waitFor(() => {
-      expect(screen.getByText(/ananya@ybl/i)).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Ananya Verma' })).toBeTruthy();
     });
+    expect(screen.queryByText(/ananya@ybl/i)).toBeNull();
+    const { getPrivateUpiId } = await import('../src/services/userService');
+    expect(await getPrivateUpiId('user_worker_ananya')).toBe('ananya@ybl');
 
     // 2. Poster (Meera) cannot see Ananya's UPI ID on public profile or pending application, and can choose Payment Mode
     cleanup();
@@ -1701,7 +1723,9 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       name: 'Chat with Meera Nair',
     });
     expect(
-      within(autoOpenedDialog).getByRole('button', { name: 'View full image' })
+      await within(autoOpenedDialog).findByRole('button', {
+        name: 'View full image',
+      })
     ).toBeTruthy();
 
     // Unread dot on Chat button clears once chat opens
@@ -1719,11 +1743,14 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
       expect(screen.getAllByText(/7 paid gigs/i).length).toBeGreaterThan(0);
     });
 
-    // 2. Profile shows paid & completed gigs summary
+    // 2. Profile header shows rating + availability without completed/paid summary text or duplicate stats strip
     cleanup();
     setupCleanRoute('/profile/user_poster_meera');
     await waitFor(() => {
-      expect(screen.getByText(/7 paid · 7 completed gigs/i)).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Meera Nair' })).toBeTruthy();
+      expect(screen.queryByText(/completed · .* paid/i)).toBeNull();
+      expect(screen.queryByLabelText('Profile statistics')).toBeNull();
+      expect(screen.getByLabelText(/Rated .* out of 5/i)).toBeTruthy();
     });
 
     // 3. Worker (Ananya) goes to My Applications -> opens existing/new accepted gig Work & payment card -> sees safety tip -> files worker dispute
@@ -1944,7 +1971,7 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     expect(waLinks[0].getAttribute('href')).toContain('https://wa.me/?text=');
     fireEvent.click(screen.getAllByRole('button', { name: 'Share gig' })[0]);
     await waitFor(() => {
-      expect(screen.getByText('Link copied')).toBeTruthy();
+      expect(screen.getByText('Link copied!')).toBeTruthy();
     });
 
     // 3. Meera posts both an expired gig (hidden from Browse, shown as Expired + Repost in My Posted Gigs) and a future gig with dueDate & Direct Invite
@@ -2222,5 +2249,655 @@ describe('Niva 16-screen UI rendering & unified dual-role flows', () => {
     await waitFor(() => {
       expect(screen.getByText(/Appeal · Ananya Verma/i)).toBeTruthy();
     });
+
+    // Feedback tab in /admin displays summary, average rating, Bug/Idea/Comment filters, and Guest fallback
+    const { submitFeedback } = await import('../src/services/feedbackService');
+    await submitFeedback({
+      type: 'bug',
+      rating: 4,
+      message: 'Filter drawer scroll felt slightly stiff on old Safari.',
+      userId: null,
+      pageUrl: 'https://niva-j2e3.onrender.com/tasks',
+    });
+    await submitFeedback({
+      type: 'idea',
+      rating: 5,
+      message: 'Add dark-mode toggle later!',
+      userId: 'user_worker_ananya',
+      pageUrl: 'https://niva-j2e3.onrender.com/profile',
+    });
+
+    cleanup();
+    setupCleanRoute('/admin');
+    const feedbackTab = await screen.findByRole('tab', { name: /Feedback \(2\)/i });
+    fireEvent.click(feedbackTab);
+    await waitFor(() => {
+      expect(screen.getByText('2 submissions')).toBeTruthy();
+      expect(screen.getByLabelText(/Average rating 4\.5 out of 5 from 2 ratings/i)).toBeTruthy();
+      expect(
+        screen.getByText('Filter drawer scroll felt slightly stiff on old Safari.')
+      ).toBeTruthy();
+      expect(screen.getByText(/User: Guest/i)).toBeTruthy();
+    });
+
+    const filterGroup = screen.getByRole('group', { name: 'Filter feedback by type' });
+    fireEvent.click(within(filterGroup).getByRole('button', { name: 'Idea' }));
+    await waitFor(() => {
+      expect(screen.getByText('Add dark-mode toggle later!')).toBeTruthy();
+      expect(
+        screen.queryByText('Filter drawer scroll felt slightly stiff on old Safari.')
+      ).toBeNull();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete feedback' }));
+    await waitFor(() => {
+      expect(screen.getByRole('tab', { name: /Feedback \(1\)/i })).toBeTruthy();
+    });
+  });
+
+  it('supports PWA InstallPrompt + Profile install button, Footer Feedback modal, and all-India dependent State/City dropdowns', async () => {
+    setupCleanRoute('/');
+
+    // Footer Feedback modal supports Bug/Idea/Comment + dynamic placeholders + optional 5-star rating & renders toast
+    fireEvent.click(screen.getByRole('button', { name: 'Feedback' }));
+    const fbDialog = await screen.findByRole('dialog', { name: 'Send feedback' });
+    expect(
+      within(fbDialog).getByPlaceholderText('Describe what went wrong...')
+    ).toBeTruthy();
+    fireEvent.click(within(fbDialog).getByRole('button', { name: 'Idea' }));
+    expect(
+      within(fbDialog).getByPlaceholderText('Share an idea to improve Niva...')
+    ).toBeTruthy();
+    fireEvent.click(within(fbDialog).getByRole('button', { name: 'Comment' }));
+    expect(
+      within(fbDialog).getByPlaceholderText('Tell us what you think about Niva...')
+    ).toBeTruthy();
+    expect(within(fbDialog).getByText('Rate Niva (optional)')).toBeTruthy();
+    fireEvent.click(within(fbDialog).getByRole('radio', { name: '5 stars' }));
+    fireEvent.click(within(fbDialog).getByRole('button', { name: 'Send' }));
+    await waitFor(() => {
+      expect(screen.getByText('Thanks for the feedback!')).toBeTruthy();
+    });
+    const savedFbList = Object.values(loadDemoDb().feedback || {});
+    expect(savedFbList).toHaveLength(1);
+    expect(savedFbList[0].type).toBe('comment');
+    expect(savedFbList[0].rating).toBe(5);
+    expect(savedFbList[0].message).toBe('');
+
+    // PWA InstallPrompt reacts to beforeinstallprompt, dismisses via localStorage, and exposes Install app in Profile
+    const fakePrompt = {
+      prompt: vi.fn(async () => {}),
+      userChoice: Promise.resolve({ outcome: 'accepted' }),
+    };
+    const promptEvent = new Event('beforeinstallprompt');
+    promptEvent.preventDefault = vi.fn();
+    promptEvent.prompt = fakePrompt.prompt;
+    promptEvent.userChoice = fakePrompt.userChoice;
+    window.dispatchEvent(promptEvent);
+
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'Install Niva app' })).toBeTruthy();
+      expect(screen.getByText('Install Niva')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss install prompt' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Install Niva app' })).toBeNull();
+    });
+    expect(localStorage.getItem('niva_install_dismissed')).toBe('1');
+
+    // Sign in and confirm Install app button on own Profile + all 36 States/UTs with city reset on PostTask
+    cleanup();
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Ananya (18+)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    cleanup();
+    setupCleanRoute('/profile/user_worker_ananya');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Install app' })).toBeTruthy();
+
+    cleanup();
+    setupCleanRoute('/tasks/new');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Offline' }));
+    const postStateSelect = screen.getByLabelText(/State/i);
+    expect(postStateSelect.textContent).toContain('Andaman and Nicobar Islands');
+    expect(postStateSelect.textContent).toContain('Ladakh');
+    expect(postStateSelect.textContent).toContain('West Bengal');
+
+    fireEvent.change(postStateSelect, { target: { value: 'Karnataka' } });
+    const postCitySelect = screen.getByLabelText(/^City/i);
+    expect(postCitySelect.value).toBe('Bengaluru');
+    fireEvent.change(postStateSelect, { target: { value: 'Tamil Nadu' } });
+    expect(postCitySelect.value).toBe('');
+    expect(postCitySelect.textContent).toContain('Chennai');
+    expect(postCitySelect.textContent).not.toContain('Bengaluru');
+    expect(postCitySelect.textContent).toContain('Other');
+  });
+
+  it('supports Cozy Forest dark mode toggle, Browse onboarding strip, Notify me gig alerts, 5-skill cap, fresh Repost date, and Seen chat receipts', async () => {
+    // 1. Cozy Forest dark mode toggle persists in localStorage and updates document attribute/class
+    setupCleanRoute('/');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Toggle theme' })[0]);
+    await waitFor(() => {
+      expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+      expect(document.documentElement.classList.contains('dark')).toBe(true);
+      expect(localStorage.getItem('niva_theme')).toBe('dark');
+    });
+
+    // 2. Sign in as Ananya -> Browse shows onboarding strip (dismissible) and Notify me alert button when filtered
+    cleanup();
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Ananya (18+)' }));
+    await waitFor(() => {
+      expect(screen.getByRole('region', { name: 'How Niva works' })).toBeTruthy();
+      expect(screen.getByText('1. Pick a flexible gig')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss onboarding strip' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'How Niva works' })).toBeNull();
+    });
+    expect(localStorage.getItem('niva_onboarding_dismissed')).toBe('1');
+
+    fireEvent.click(screen.getByRole('switch', { name: 'Online only' }));
+    const notifyBtn = await screen.findByRole('button', { name: 'Notify me' });
+    fireEvent.click(notifyBtn);
+    await waitFor(() => {
+      expect(
+        screen.getByText("Alert saved! We'll notify you for matching gigs.")
+      ).toBeTruthy();
+    });
+    expect(Object.values(loadDemoDb().savedSearches || {})).toHaveLength(1);
+
+    // 3. Edit Profile focuses strictly on core fields (no visibility/notification toggle cards); Privacy & visibility lives in Settings
+    cleanup();
+    setupCleanRoute('/profile/edit');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Reel Editing' })).toBeTruthy();
+    });
+    expect(screen.queryByText('Public profile visibility')).toBeNull();
+    expect(screen.queryByText('Notification preferences')).toBeNull();
+    // Ananya already has 2 skills ('Tutoring', 'Canva'); add 3 more -> reaches 5/5 cap
+    fireEvent.click(screen.getByRole('button', { name: 'Reel Editing' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Excel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Coding' }));
+    await waitFor(() => {
+      expect(screen.getByText(/5\/5 selected/i)).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Writing' }).disabled).toBe(true);
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Ananya Verma' })).toBeTruthy();
+      // Duplicate dark mode button is removed from Profile footer
+      expect(screen.queryByRole('button', { name: /Light mode|Dark mode/i })).toBeNull();
+    });
+
+    // Turn off Show bio & Show skills inside Settings -> Privacy & visibility
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const ananyaSettings = screen.getByRole('dialog', { name: 'Settings' });
+    fireEvent.click(
+      within(ananyaSettings).getByRole('button', { name: /Privacy & visibility/i })
+    );
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Show bio' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'Show bio' }));
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Show bio' }).getAttribute('aria-checked')).toBe('false');
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'Show skills' }));
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'Show skills' }).getAttribute('aria-checked')).toBe('false');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Close settings' }));
+
+    // 4. Duplicate/Repost an expired gig clears old Date & shows "Pick a new date to repost"; Meera respects Ananya's privacy toggles
+    cleanup();
+    localStorage.removeItem('niva_demo_current_uid_v1');
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Meera (Verified)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    // Viewing Ananya's public profile hides Bio card & skills when turned off
+    cleanup();
+    setupCleanRoute('/profile/user_worker_ananya');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Ananya Verma' })).toBeTruthy();
+    });
+    expect(screen.queryByRole('heading', { name: 'About' })).toBeNull();
+    expect(screen.queryByText('Reel Editing')).toBeNull();
+
+    const { loadDemoDb: loadDb3, saveDemoDb: saveDb3 } = await import(
+      '../src/services/demoStore'
+    );
+    const db3 = loadDb3();
+    db3.tasks.task_canva_menu.date = '2025-01-10';
+    db3.tasks.task_canva_menu.dueDate = '2025-01-11';
+    saveDb3(db3);
+
+    cleanup();
+    setupCleanRoute('/tasks/new?duplicate=task_canva_menu');
+    await waitFor(() => {
+      expect(screen.getByText('Pick a new date to repost')).toBeTruthy();
+    });
+    expect(screen.getByLabelText('Date').value).toBe('');
+    expect(screen.getByLabelText('Due date').value).toBe('');
+
+    // 5. Chat read receipt shows "Seen" once recipient reads message
+    const { sendApplicationMessage } = await import('../src/services/chatService');
+    const db4 = loadDb3();
+    db4.applications.task_canva_menu_user_worker_ananya.status = 'accepted';
+    saveDb3(db4);
+    await sendApplicationMessage({
+      applicationId: 'task_canva_menu_user_worker_ananya',
+      senderUid: 'user_poster_meera',
+      text: 'Checking Seen receipt',
+      recipientUid: 'user_worker_ananya',
+    });
+
+    // Ananya opens chat -> automatically marks Seen
+    cleanup();
+    localStorage.removeItem('niva_demo_current_uid_v1');
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Ananya (18+)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+    cleanup();
+    setupCleanRoute('/my-applications');
+    await waitFor(() => {
+      expect(screen.getByText(/Design 3 warm-toned Canva/i)).toBeTruthy();
+    });
+    const canvaWorkerCard = screen
+      .getByText(/Design 3 warm-toned Canva/i)
+      .closest('.niva-card');
+    fireEvent.click(within(canvaWorkerCard).getByRole('button', { name: 'Chat' }));
+    await waitFor(() => {
+      expect(screen.getByText('Checking Seen receipt')).toBeTruthy();
+    });
+
+    // Meera opens chat -> sees "Seen" under her message
+    cleanup();
+    localStorage.removeItem('niva_demo_current_uid_v1');
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Meera (Verified)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+    cleanup();
+    setupCleanRoute('/my-tasks/task_canva_menu/applicants');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Chat/i })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /Chat/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/· Seen/i)).toBeTruthy();
+    });
+  });
+
+  it('supports profile availability toggle, Settings modal centralization, chat report/block menu, UPI QR display, Download my data, and Delete account flow', async () => {
+    // 1. Ananya switches availability to Unavailable, then verifies Don't show hides the status cleanly
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Ananya (18+)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    cleanup();
+    setupCleanRoute('/profile/edit');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Available' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Unavailable' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: "Don't show" })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: "Don't show" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Ananya Verma' })).toBeTruthy();
+    });
+    expect(screen.queryByText('Available')).toBeNull();
+    expect(screen.queryByText('Unavailable')).toBeNull();
+
+    // Now set Unavailable via Settings -> Edit profile so poster sees Unavailable on ApplicantCard
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const settingsDialog = screen.getByRole('dialog', { name: 'Settings' });
+    fireEvent.click(within(settingsDialog).getByRole('link', { name: 'Edit profile' }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Unavailable' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Unavailable' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save profile' }));
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Ananya Verma' })).toBeTruthy();
+      expect(screen.getByText('Unavailable')).toBeTruthy();
+    });
+
+    // Save UPI ID and mark Canva application accepted so poster sees ApplicantCard + QR + Chat
+    const { savePrivateUpiId } = await import('../src/services/userService');
+    await savePrivateUpiId('user_worker_ananya', 'ananya@upi');
+    const { acceptApplicant } = await import('../src/services/applicationService');
+    await acceptApplicant({
+      taskId: 'task_canva_menu',
+      applicationId: 'task_canva_menu_user_worker_ananya',
+      posterUid: 'user_poster_meera',
+    });
+
+    // 2. Poster Meera sees Unavailable on ApplicantCard, toggles UPI QR, reports & blocks/unblocks inside Chat
+    cleanup();
+    localStorage.removeItem('niva_demo_current_uid_v1');
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Meera (Verified)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    cleanup();
+    setupCleanRoute('/my-tasks/task_canva_menu/applicants');
+    await waitFor(() => {
+      expect(screen.getByText('Unavailable')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Show UPI QR' })).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show UPI QR' }));
+    const qrBox = screen.getByLabelText('UPI QR payment code');
+    expect(qrBox.querySelector('svg')).toBeTruthy();
+    expect(within(qrBox).getByText('ananya@upi')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Hide UPI QR' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide UPI QR' }));
+    expect(screen.queryByLabelText('UPI QR payment code')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: /^Chat$/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Chat options' })).toBeTruthy();
+    });
+
+    // Open menu -> Report user
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Report user' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Harassment' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Submit report' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Thanks, your report has been submitted for review/i)
+      ).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    // Open menu -> Block user -> composer disabled + inline notice -> Unblock
+    fireEvent.click(screen.getByRole('button', { name: 'Chat options' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Block user' }));
+    await waitFor(() => {
+      expect(
+        screen.getByText('You blocked this user. Unblock to send messages.')
+      ).toBeTruthy();
+      expect(screen.getByLabelText('Message').disabled).toBe(true);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Unblock user' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Message').disabled).toBe(false);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Close chat' }));
+
+    // 3. Profile: clean screen without standalone Logout/Download/Delete/Install; Settings sheet with sub-views
+    const { blockUser } = await import('../src/services/safetyService');
+    await blockUser('user_poster_meera', 'user_worker_diya');
+
+    cleanup();
+    setupCleanRoute('/profile');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+    });
+    expect(screen.queryByRole('button', { name: 'Log out' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Download my data' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete account' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Install app' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Edit' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const meeraSettings = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(meeraSettings).getByRole('link', { name: 'Edit profile' })).toBeTruthy();
+    expect(within(meeraSettings).getByRole('button', { name: /Privacy & visibility/i })).toBeTruthy();
+    expect(within(meeraSettings).getByRole('button', { name: 'Notifications' })).toBeTruthy();
+    expect(within(meeraSettings).getByRole('button', { name: /Blocked users/i })).toBeTruthy();
+    expect(within(meeraSettings).queryByRole('button', { name: 'Install app' })).toBeNull();
+    expect(within(meeraSettings).getByRole('button', { name: 'Download my data' })).toBeTruthy();
+    expect(within(meeraSettings).getByRole('button', { name: 'Log out' })).toBeTruthy();
+    expect(within(meeraSettings).getByRole('button', { name: 'Delete account' })).toBeTruthy();
+
+    // Notifications sub-view inside Settings
+    fireEvent.click(within(meeraSettings).getByRole('button', { name: 'Notifications' }));
+    await waitFor(() => {
+      expect(screen.getByRole('switch', { name: 'New messages' })).toBeTruthy();
+      expect(screen.getByRole('switch', { name: 'Application updates' })).toBeTruthy();
+      expect(screen.getByRole('switch', { name: 'Gig alerts' })).toBeTruthy();
+      expect(screen.getByRole('switch', { name: 'Payments & reviews' })).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('switch', { name: 'New messages' }));
+    await waitFor(() => {
+      expect(
+        screen.getByRole('switch', { name: 'New messages' }).getAttribute('aria-checked')
+      ).toBe('false');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+
+    // Blocked users sub-view inside Settings -> lists Diya Patel -> Unblock -> empty state
+    fireEvent.click(within(meeraSettings).getByRole('button', { name: /Blocked users/i }));
+    await waitFor(() => {
+      expect(within(meeraSettings).getByText('Diya Patel')).toBeTruthy();
+    });
+    fireEvent.click(within(meeraSettings).getByRole('button', { name: 'Unblock' }));
+    await waitFor(() => {
+      expect(within(meeraSettings).getByText("You haven't blocked anyone.")).toBeTruthy();
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Back to settings' }));
+
+    const origCreateObjectURL = URL.createObjectURL;
+    const origRevokeObjectURL = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock-niva-export');
+    URL.revokeObjectURL = vi.fn();
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
+
+    fireEvent.click(
+      within(meeraSettings).getByRole('button', { name: 'Download my data' })
+    );
+    await waitFor(() => {
+      expect(
+        screen.getByText(/Your data has been downloaded as niva-my-data\.json/i)
+      ).toBeTruthy();
+    });
+    expect(clickSpy).toHaveBeenCalled();
+
+    URL.createObjectURL = origCreateObjectURL;
+    URL.revokeObjectURL = origRevokeObjectURL;
+
+    fireEvent.click(
+      within(meeraSettings).getByRole('button', { name: 'Delete account' })
+    );
+    const deleteDialog = screen.getByRole('dialog', { name: 'Delete account' });
+    const confirmDeleteBtn = within(deleteDialog).getByRole('button', {
+      name: 'Permanently delete account',
+    });
+    expect(confirmDeleteBtn.disabled).toBe(true);
+
+    fireEvent.change(
+      within(deleteDialog).getByLabelText('Type "DELETE" to confirm'),
+      { target: { value: 'DELETE' } }
+    );
+    expect(confirmDeleteBtn.disabled).toBe(false);
+    fireEvent.click(confirmDeleteBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText('Work that fits your life.')).toBeTruthy();
+    });
+    expect(loadDemoDb().users.user_poster_meera).toBeUndefined();
+  });
+
+  it('supports Escape/backdrop modal dismiss, scroll lock, auto-focus & return focus, double-submit guards, Browse scroll restore, and Offline banner', async () => {
+    const origScrollTo = window.scrollTo;
+    const scrollToSpy = vi.fn();
+    window.scrollTo = scrollToSpy;
+
+    setupCleanRoute('/');
+
+    // Offline / online banner
+    Object.defineProperty(navigator, 'onLine', {
+      value: false,
+      configurable: true,
+    });
+    fireEvent(window, new Event('offline'));
+    expect(
+      screen.getByText("You're offline — some actions are paused")
+    ).toBeTruthy();
+    Object.defineProperty(navigator, 'onLine', {
+      value: true,
+      configurable: true,
+    });
+    fireEvent(window, new Event('online'));
+    expect(
+      screen.queryByText("You're offline — some actions are paused")
+    ).toBeNull();
+
+    // Feedback modal: auto-focus, scroll lock, inner click stopPropagation, backdrop close & focus return
+    const feedbackTrigger = screen.getByRole('button', { name: 'Feedback' });
+    feedbackTrigger.focus();
+    fireEvent.click(feedbackTrigger);
+    const feedbackDialog = screen.getByRole('dialog', { name: 'Send feedback' });
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.activeElement).toBe(screen.getByLabelText('Message'));
+
+    fireEvent.click(screen.getByLabelText('Message'));
+    expect(screen.getByRole('dialog', { name: 'Send feedback' })).toBeTruthy();
+
+    fireEvent.click(feedbackDialog);
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Send feedback' })).toBeNull();
+    });
+    expect(document.body.style.overflow).toBe('');
+    expect(document.activeElement).toBe(feedbackTrigger);
+
+    // Log in -> FilterDrawer Escape close + Browse scroll position preservation on Back
+    cleanup();
+    setupCleanRoute('/login');
+    fireEvent.click(screen.getByRole('button', { name: 'Ananya (18+)' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open filters' }));
+    expect(screen.getByRole('dialog', { name: 'Filter gigs' })).toBeTruthy();
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Filter gigs' })).toBeNull();
+    });
+    expect(document.body.style.overflow).toBe('');
+
+    Object.defineProperty(window, 'scrollY', {
+      value: 460,
+      configurable: true,
+    });
+    fireEvent.click(screen.getByText(/Design 3 warm-toned Canva/i));
+    await waitFor(() => {
+      expect(screen.getByRole('link', { name: 'Back' })).toBeTruthy();
+    });
+    scrollToSpy.mockClear();
+    fireEvent.click(screen.getByRole('link', { name: 'Back' }));
+    await waitFor(() => {
+      expect(screen.getByText('Browse gigs')).toBeTruthy();
+    });
+    expect(scrollToSpy).toHaveBeenCalledWith(0, 460);
+
+    // PostTask double-submit guard ("Posting...")
+    const taskService = await import('../src/services/taskService');
+    let resolveCreate;
+    const createSpy = vi
+      .spyOn(taskService, 'createTask')
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveCreate = resolve;
+          })
+      );
+
+    cleanup();
+    setupCleanRoute('/tasks/new');
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Post a gig' })).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText('Title'), {
+      target: { value: 'Double submit safety test gig' },
+    });
+    fireEvent.change(screen.getByLabelText('Description'), {
+      target: { value: 'Testing double submit prevention with slow async creation.' },
+    });
+    fireEvent.change(screen.getByLabelText('Date'), {
+      target: { value: '2027-02-10' },
+    });
+    fireEvent.change(screen.getByLabelText(/Amount/i), {
+      target: { value: '350' },
+    });
+    const postBtn = screen.getByRole('button', { name: 'Post gig' });
+    fireEvent.click(postBtn);
+    fireEvent.click(postBtn);
+    await waitFor(() => {
+      const busyBtn = screen.getByRole('button', { name: 'Posting...' });
+      expect(busyBtn.disabled).toBe(true);
+    });
+    expect(createSpy).toHaveBeenCalledTimes(1);
+    resolveCreate?.({ id: 'task_double_test' });
+    await waitFor(() => {
+      expect(
+        screen.getByRole('heading', { name: 'My Posted Gigs' })
+      ).toBeTruthy();
+    });
+
+    // Settings sub-view Escape close + return focus to Settings gear button + Delete input autofocus
+    cleanup();
+    setupCleanRoute('/profile');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+    });
+    const settingsBtn = screen.getByRole('button', { name: 'Settings' });
+    settingsBtn.focus();
+    fireEvent.click(settingsBtn);
+    const settingsDialog = screen.getByRole('dialog', { name: 'Settings' });
+    fireEvent.click(
+      within(settingsDialog).getByRole('button', { name: /Privacy & visibility/i })
+    );
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull();
+    });
+    expect(document.body.style.overflow).toBe('');
+    expect(document.activeElement).toBe(settingsBtn);
+
+    fireEvent.click(settingsBtn);
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Settings' })).getByRole(
+        'button',
+        { name: 'Delete account' }
+      )
+    );
+    expect(document.activeElement).toBe(
+      screen.getByLabelText('Type "DELETE" to confirm')
+    );
+
+    window.scrollTo = origScrollTo;
   });
 });

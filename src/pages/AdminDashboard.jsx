@@ -4,11 +4,14 @@ import {
   RotateCcw,
   ShieldAlert,
   ShieldCheck,
+  Star,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageShell } from '../components/layout/PageShell';
+import { RatingStars } from '../components/people/RatingStars';
 import { Badge } from '../components/ui/Badge';
 import { Button } from '../components/ui/Button';
 import { Card } from '../components/ui/Card';
@@ -24,6 +27,7 @@ import {
   adminRestoreGig,
   fetchAdminDashboardData,
 } from '../services/adminService';
+import { deleteFeedbackEntry } from '../services/feedbackService';
 import { isAdminUser } from '../utils/admin';
 import { formatDate, formatPay, formatStatusLabel } from '../utils/format';
 
@@ -31,7 +35,8 @@ export function AdminDashboard() {
   const { user, refreshProfile } = useAuth();
   const isAdmin = isAdminUser(user);
 
-  const [activeTab, setActiveTab] = useState('needs_action'); // 'needs_action' | 'disputes' | 'resolved'
+  const [activeTab, setActiveTab] = useState('needs_action'); // 'needs_action' | 'disputes' | 'resolved' | 'feedback'
+  const [feedbackFilter, setFeedbackFilter] = useState('all'); // 'all' | 'bug' | 'idea' | 'comment'
   const [data, setData] = useState({
     flaggedGigs: [],
     archivedGigs: [],
@@ -40,6 +45,7 @@ export function AdminDashboard() {
     resolvedAppeals: [],
     openDisputes: [],
     resolvedDisputes: [],
+    feedbackList: [],
   });
   const [loading, setLoading] = useState(true);
   const [busyKey, setBusyKey] = useState('');
@@ -117,6 +123,19 @@ export function AdminDashboard() {
     data.resolvedDisputes.length +
     data.resolvedAppeals.length +
     data.archivedGigs.length;
+  const feedbackList = Array.isArray(data.feedbackList) ? data.feedbackList : [];
+  const ratedFeedback = feedbackList.filter(
+    (item) => typeof item.rating === 'number' && !Number.isNaN(item.rating)
+  );
+  const averageFeedbackRating =
+    ratedFeedback.length > 0
+      ? ratedFeedback.reduce((sum, item) => sum + item.rating, 0) /
+        ratedFeedback.length
+      : 0;
+  const filteredFeedback =
+    feedbackFilter === 'all'
+      ? feedbackList
+      : feedbackList.filter((item) => item.type === feedbackFilter);
 
   async function runAction(key, fn, msg) {
     setBusyKey(key);
@@ -163,6 +182,14 @@ export function AdminDashboard() {
             onClick={() => setActiveTab('resolved')}
           >
             Resolved ({resolvedCount})
+          </Chip>
+          <Chip
+            role="tab"
+            aria-selected={activeTab === 'feedback'}
+            active={activeTab === 'feedback'}
+            onClick={() => setActiveTab('feedback')}
+          >
+            Feedback ({feedbackList.length})
           </Chip>
         </div>
 
@@ -500,6 +527,158 @@ export function AdminDashboard() {
               ))}
             </div>
           )
+        ) : activeTab === 'feedback' ? (
+          <div className="stack-md">
+            <Card className="admin-feedback-summary">
+              <div className="row-wrap" style={{ gap: '8px' }}>
+                <strong>
+                  {feedbackList.length}{' '}
+                  {feedbackList.length === 1 ? 'submission' : 'submissions'}
+                </strong>
+              </div>
+              {ratedFeedback.length > 0 ? (
+                <span
+                  className="rating-inline"
+                  aria-label={`Average rating ${averageFeedbackRating.toFixed(1)} out of 5 from ${ratedFeedback.length} ratings`}
+                >
+                  <Star
+                    size={16}
+                    strokeWidth={2}
+                    fill="#C8963E"
+                    color="#9A6D1B"
+                    aria-hidden="true"
+                  />
+                  <strong>{averageFeedbackRating.toFixed(1)}</strong>
+                  <span className="text-muted">
+                    ({ratedFeedback.length}{' '}
+                    {ratedFeedback.length === 1 ? 'rating' : 'ratings'})
+                  </span>
+                </span>
+              ) : (
+                <span className="text-small text-muted">No ratings yet</span>
+              )}
+            </Card>
+
+            <div
+              className="row-wrap"
+              role="group"
+              aria-label="Filter feedback by type"
+              style={{ gap: '8px' }}
+            >
+              {[
+                { value: 'all', label: 'All' },
+                { value: 'bug', label: 'Bug' },
+                { value: 'idea', label: 'Idea' },
+                { value: 'comment', label: 'Comment' },
+              ].map((opt) => (
+                <Chip
+                  key={opt.value}
+                  aria-pressed={feedbackFilter === opt.value}
+                  active={feedbackFilter === opt.value}
+                  onClick={() => setFeedbackFilter(opt.value)}
+                >
+                  {opt.label}
+                </Chip>
+              ))}
+            </div>
+
+            {filteredFeedback.length === 0 ? (
+              <EmptyState
+                title="No feedback submissions"
+                message={
+                  feedbackFilter === 'all'
+                    ? 'User feedback, bug reports, and ratings will appear here.'
+                    : `No ${feedbackFilter} feedback entries yet.`
+                }
+              />
+            ) : (
+              <div className="grid-cards">
+                {filteredFeedback.map((item) => {
+                  const typeLabel =
+                    item.type === 'idea'
+                      ? 'Idea'
+                      : item.type === 'comment'
+                      ? 'Comment'
+                      : 'Bug';
+                  const typeVariant =
+                    item.type === 'bug'
+                      ? 'dispute'
+                      : item.type === 'idea'
+                      ? 'online'
+                      : 'city';
+
+                  return (
+                    <Card key={item.id} className="stack-sm">
+                      <div
+                        className="row-between"
+                        style={{ flexWrap: 'wrap', gap: '8px' }}
+                      >
+                        <div className="row-wrap" style={{ gap: '8px' }}>
+                          <Badge variant={typeVariant}>{typeLabel}</Badge>
+                          {typeof item.rating === 'number' &&
+                            item.rating >= 1 && (
+                              <RatingStars
+                                value={item.rating}
+                                count={1}
+                                showCount={false}
+                              />
+                            )}
+                        </div>
+                        <button
+                          type="button"
+                          className="task-card__icon-btn task-card__icon-btn--report"
+                          aria-label="Delete feedback"
+                          title="Delete feedback"
+                          disabled={busyKey === `del_fb_${item.id}`}
+                          onClick={() =>
+                            runAction(
+                              `del_fb_${item.id}`,
+                              () => deleteFeedbackEntry(item.id),
+                              'Feedback entry deleted.'
+                            )
+                          }
+                        >
+                          <Trash2 size={15} strokeWidth={2} color="#7D2E2E" />
+                        </button>
+                      </div>
+
+                      {item.message ? (
+                        <p
+                          className="text-small"
+                          style={{
+                            background: 'var(--bg-oat)',
+                            padding: '10px 12px',
+                            borderRadius: 'var(--r-inner)',
+                          }}
+                        >
+                          {item.message}
+                        </p>
+                      ) : (
+                        <p className="text-small text-muted">
+                          Rating only (no message)
+                        </p>
+                      )}
+
+                      <div className="stack-sm" style={{ gap: '2px', marginTop: 'auto' }}>
+                        <span className="text-small text-muted">
+                          {formatDate(item.createdAt)} · User:{' '}
+                          {item.userId || 'Guest'}
+                        </span>
+                        {item.pageUrl && (
+                          <span
+                            className="text-small text-muted"
+                            style={{ wordBreak: 'break-all' }}
+                          >
+                            {item.pageUrl}
+                          </span>
+                        )}
+                      </div>
+                    </Card>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         ) : resolvedCount === 0 ? (
           <EmptyState
             title="No resolved items yet"

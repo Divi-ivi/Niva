@@ -6,6 +6,7 @@ import {
   subscribeAuth,
 } from '../services/authService';
 import {
+  isNotificationTypeEnabled,
   NOTIFICATION_TYPES,
   subscribeNotifications,
 } from '../services/notificationService';
@@ -13,6 +14,7 @@ import {
   ensureFirestoreUserProfile,
   getCachedSavedGigIds,
   getCachedSavedWorkers,
+  getNotificationPrefs,
   getUserProfile,
   setCachedSavedGigIds,
   setCachedSavedWorkers,
@@ -187,19 +189,29 @@ export function AuthProvider({ children }) {
     setNotifications([]);
   }, []);
 
-  const unreadChatAppIds = [
-    ...new Set(
-      notifications
-        .filter(
-          (n) =>
-            !n.read &&
-            n.type === NOTIFICATION_TYPES.NEW_MESSAGE &&
-            n.applicationId &&
-            n.fromUserId !== user?.uid
-        )
-        .map((n) => n.applicationId)
-    ),
-  ];
+  const activeNotificationPrefs = getNotificationPrefs(profile);
+  const visibleNotifications = notifications.filter((n) =>
+    isNotificationTypeEnabled(n.type, activeNotificationPrefs)
+  );
+
+  const unreadMessageNotifs = visibleNotifications.filter(
+    (n) =>
+      !n.read &&
+      n.type === NOTIFICATION_TYPES.NEW_MESSAGE &&
+      n.applicationId &&
+      n.fromUserId !== user?.uid
+  );
+
+  const unreadChatCountByApp = unreadMessageNotifs.reduce((acc, n) => {
+    acc[n.applicationId] = (acc[n.applicationId] || 0) + 1;
+    return acc;
+  }, {});
+
+  const unreadChatAppIds = Object.keys(unreadChatCountByApp);
+  const unreadWorkerChatCount = unreadMessageNotifs.filter((n) =>
+    Boolean(user?.uid && n.applicationId.endsWith(`_${user.uid}`))
+  ).length;
+  const unreadPosterChatCount = unreadMessageNotifs.length - unreadWorkerChatCount;
 
   const value = {
     user,
@@ -207,8 +219,12 @@ export function AuthProvider({ children }) {
     role: profile?.role || (user ? ROLES.MEMBER : null),
     savedGigIds,
     savedWorkers,
-    notifications,
+    notifications: visibleNotifications,
     unreadChatAppIds,
+    unreadChatCountByApp,
+    unreadWorkerChatCount,
+    unreadPosterChatCount,
+    totalUnreadChatCount: unreadMessageNotifs.length,
     loading,
     profileLoading,
     isDemoMode: !isFirebaseConfigured,

@@ -2,6 +2,7 @@ import {
   addDoc,
   collection,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -13,6 +14,7 @@ import {
 import { db, shouldUseFirestore } from '../firebase';
 import { toJsDate } from '../utils/format';
 import { loadDemoDb, saveDemoDb, subscribeDemoDb } from './demoStore';
+import { getNotificationPrefs } from './userService';
 
 export const NOTIFICATION_TYPES = {
   NEW_APPLICANT: 'new_applicant',
@@ -25,6 +27,29 @@ export const NOTIFICATION_TYPES = {
 };
 
 const ALLOWED_TYPES = new Set(Object.values(NOTIFICATION_TYPES));
+
+export function isNotificationTypeEnabled(type, notificationPrefs) {
+  const prefs = getNotificationPrefs({ notificationPrefs });
+  if (type === NOTIFICATION_TYPES.NEW_MESSAGE) {
+    return prefs.newMessages;
+  }
+  if (
+    [
+      NOTIFICATION_TYPES.NEW_APPLICANT,
+      NOTIFICATION_TYPES.APPLICATION_ACCEPTED,
+      NOTIFICATION_TYPES.GIG_COMPLETED,
+    ].includes(type)
+  ) {
+    return prefs.applicationUpdates;
+  }
+  if (type === NOTIFICATION_TYPES.DIRECT_INVITE) {
+    return prefs.gigAlerts;
+  }
+  if (type === NOTIFICATION_TYPES.NEW_REVIEW) {
+    return prefs.paymentsAndReviews;
+  }
+  return true;
+}
 
 function sortNotificationsNewest(items = []) {
   return [...items].reverse().sort((a, b) => {
@@ -48,6 +73,29 @@ export async function createNotification({
   }
   if (fromUserId && fromUserId === userId) {
     return null;
+  }
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    const recipient = store.users?.[userId];
+    if (
+      recipient &&
+      !isNotificationTypeEnabled(type, recipient.notificationPrefs)
+    ) {
+      return null;
+    }
+  } else {
+    try {
+      const recipientSnap = await getDoc(doc(db, 'users', userId));
+      if (recipientSnap.exists()) {
+        const recipientData = recipientSnap.data();
+        if (!isNotificationTypeEnabled(type, recipientData?.notificationPrefs)) {
+          return null;
+        }
+      }
+    } catch {
+      // Allow notification creation if recipient doc isn't readable in this context
+    }
   }
 
   const payload = {

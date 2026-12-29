@@ -1,5 +1,16 @@
-import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { useEffect } from 'react';
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigationType,
+} from 'react-router-dom';
+import { InstallPrompt } from './components/layout/InstallPrompt';
+import { OfflineBanner } from './components/layout/OfflineBanner';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import { AdminDashboard } from './pages/AdminDashboard';
 import { Applicants } from './pages/Applicants';
 import { Browse } from './pages/Browse';
@@ -25,11 +36,37 @@ function ProfileIndexRedirect() {
   return <Navigate to={`/profile/${user.uid}`} replace />;
 }
 
+function ScrollManager() {
+  const { pathname, state } = useLocation();
+  const navigationType = useNavigationType();
+
+  useEffect(() => {
+    if (pathname === '/tasks' && (navigationType === 'POP' || state?.restoreBrowseScroll)) {
+      return;
+    }
+    if (pathname === '/tasks' && typeof sessionStorage !== 'undefined') {
+      try {
+        sessionStorage.removeItem('niva_browse_scroll_y');
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+      window.scrollTo(0, 0);
+    }
+  }, [pathname, navigationType, state]);
+
+  return null;
+}
+
 export default function App() {
   return (
-    <BrowserRouter>
-      <AuthProvider>
-        <Routes>
+    <ThemeProvider>
+      <BrowserRouter>
+        <AuthProvider>
+          <OfflineBanner />
+          <ScrollManager />
+          <Routes>
           {/* 1. Landing */}
           <Route path="/" element={<Landing />} />
 
@@ -200,7 +237,9 @@ export default function App() {
           {/* 16. 404 */}
           <Route path="*" element={<NotFound />} />
         </Routes>
+        <InstallPrompt />
       </AuthProvider>
     </BrowserRouter>
+    </ThemeProvider>
   );
 }

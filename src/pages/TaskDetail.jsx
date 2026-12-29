@@ -198,6 +198,7 @@ export function TaskDetail() {
         <div>
           <Link
             to={isOwnGig ? '/my-tasks' : '/tasks'}
+            state={isOwnGig ? undefined : { restoreBrowseScroll: true }}
             className="niva-btn niva-btn--ghost niva-btn--sm"
           >
             <ArrowLeft size={20} strokeWidth={2} />
@@ -304,8 +305,8 @@ export function TaskDetail() {
                   onClick={async () => {
                     const res = await shareGigLink(task);
                     if (res?.status === 'copied') {
-                      setShareToast('Link copied');
-                      setTimeout(() => setShareToast(''), 2500);
+                      setShareToast('Link copied!');
+                      setTimeout(() => setShareToast(''), 2000);
                     }
                   }}
                 >
@@ -322,9 +323,12 @@ export function TaskDetail() {
                   <span>Share to WhatsApp</span>
                 </a>
                 {shareToast && (
-                  <span className="share-copied-toast" role="status">
+                  <div
+                    className="feedback-toast feedback-toast--above-nav"
+                    role="status"
+                  >
                     {shareToast}
-                  </span>
+                  </div>
                 )}
               </div>
 

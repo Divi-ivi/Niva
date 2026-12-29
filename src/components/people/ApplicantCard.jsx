@@ -17,6 +17,7 @@ export function ApplicantCard({
   accepting = false,
   paymentBusy = false,
   hasUnreadChat = false,
+  unreadChatCount = 0,
   onAccept,
   onMarkPaid,
   onOpenChat = null,
@@ -24,6 +25,13 @@ export function ApplicantCard({
 }) {
   const isAccepted = ['accepted', 'completed'].includes(application.status);
   const canChat = isAccepted;
+  const workerAvailability =
+    application.workerAvailability === 'hidden'
+      ? 'hidden'
+      : application.workerAvailability === 'unavailable' ||
+        application.workerAvailability === 'busy'
+      ? 'unavailable'
+      : 'available';
   const workerCompletedCount = Number(
     application.workerCompletedGigs ?? application.workerRatingCount ?? 0
   );
@@ -43,6 +51,21 @@ export function ApplicantCard({
             <div className="row-wrap">
               <strong>{application.workerName}</strong>
               <ProfileTrustBadge verified={Boolean(application.workerVerified)} />
+              {workerAvailability !== 'hidden' && (
+                <span
+                  className={`availability-indicator availability-indicator--${workerAvailability}`}
+                >
+                  <span
+                    className="availability-indicator__dot"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    {workerAvailability === 'unavailable'
+                      ? 'Unavailable'
+                      : 'Available'}
+                  </span>
+                </span>
+              )}
             </div>
             <div className="row-wrap" style={{ gap: '8px' }}>
               <RatingStars
@@ -71,15 +94,16 @@ export function ApplicantCard({
         </div>
       </div>
 
-      {application.workerSkills?.length > 0 && (
-        <div className="row-wrap">
-          {application.workerSkills.map((skill) => (
-            <Chip key={skill} isStatic>
-              {skill}
-            </Chip>
-          ))}
-        </div>
-      )}
+      {application.workerPrivacy?.showSkills !== false &&
+        application.workerSkills?.length > 0 && (
+          <div className="row-wrap">
+            {application.workerSkills.map((skill) => (
+              <Chip key={skill} isStatic>
+                {skill}
+              </Chip>
+            ))}
+          </div>
+        )}
 
       <p
         style={{
@@ -148,12 +172,18 @@ export function ApplicantCard({
           >
             <MessageSquare size={16} strokeWidth={2} />
             <span>Chat</span>
-            {hasUnreadChat && (
+            {(unreadChatCount > 0 || hasUnreadChat) && (
               <span
-                className="chat-btn__unread-dot"
-                title="Unread message"
+                className="chat-btn__unread-badge chat-btn__unread-dot"
+                title={
+                  unreadChatCount > 0
+                    ? `${unreadChatCount} unread`
+                    : 'Unread message'
+                }
                 aria-hidden="true"
-              />
+              >
+                {unreadChatCount > 0 ? unreadChatCount : 1}
+              </span>
             )}
           </Button>
         )}

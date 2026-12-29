@@ -9,7 +9,11 @@ import { NavLink } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
 export function BottomNav() {
-  const { user } = useAuth();
+  const {
+    user,
+    unreadPosterChatCount = 0,
+    unreadWorkerChatCount = 0,
+  } = useAuth();
   if (!user || !user.emailVerified) return null;
 
   const itemClass = ({ isActive }) =>
@@ -26,11 +30,25 @@ export function BottomNav() {
         <span>Post</span>
       </NavLink>
       <NavLink to="/my-tasks" className={itemClass}>
-        <ClipboardList size={20} strokeWidth={2} />
+        <span className="bottom-nav__icon-wrap">
+          <ClipboardList size={20} strokeWidth={2} />
+          {unreadPosterChatCount > 0 && (
+            <span className="bottom-nav__unread-dot" aria-hidden="true">
+              {unreadPosterChatCount > 9 ? '9+' : unreadPosterChatCount}
+            </span>
+          )}
+        </span>
         <span>Posted</span>
       </NavLink>
       <NavLink to="/my-applications" className={itemClass}>
-        <Briefcase size={20} strokeWidth={2} />
+        <span className="bottom-nav__icon-wrap">
+          <Briefcase size={20} strokeWidth={2} />
+          {unreadWorkerChatCount > 0 && (
+            <span className="bottom-nav__unread-dot" aria-hidden="true">
+              {unreadWorkerChatCount > 9 ? '9+' : unreadWorkerChatCount}
+            </span>
+          )}
+        </span>
         <span>Applied</span>
       </NavLink>
       <NavLink to={`/profile/${user.uid}`} className={itemClass}>

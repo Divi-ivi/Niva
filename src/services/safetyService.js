@@ -181,6 +181,49 @@ export async function createReport({
   return { id: ref.id, ...payload, createdAt: nowIso };
 }
 
+export async function createUserReport({
+  reporterId,
+  reportedUserId,
+  chatId = '',
+  reason,
+  note = '',
+}) {
+  if (!reporterId || !reportedUserId || !reason) {
+    throw new Error('Select a reason to submit this report.');
+  }
+  if (reporterId === reportedUserId) {
+    throw new Error('You cannot report your own account.');
+  }
+
+  const nowIso = new Date().toISOString();
+  const payload = {
+    reporterId,
+    reportedUserId,
+    chatId: String(chatId || '').trim(),
+    reason: String(reason).trim(),
+    note: String(note || '').trim().slice(0, 600),
+  };
+
+  if (!shouldUseFirestore()) {
+    const store = loadDemoDb();
+    store.userReports = store.userReports || {};
+    const id = `urep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    store.userReports[id] = {
+      id,
+      ...payload,
+      createdAt: nowIso,
+    };
+    saveDemoDb(store);
+    return store.userReports[id];
+  }
+
+  const ref = await addDoc(collection(db, 'userReports'), {
+    ...payload,
+    createdAt: serverTimestamp(),
+  });
+  return { id: ref.id, ...payload, createdAt: nowIso };
+}
+
 export async function blockUser(currentUid, targetUid) {
   if (!currentUid || !targetUid) throw new Error('Invalid user reference.');
   if (currentUid === targetUid) throw new Error('You cannot block yourself.');

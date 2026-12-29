@@ -1,5 +1,6 @@
 import { Paperclip, ShieldAlert, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { useModalBehavior } from '../../hooks/useModalBehavior';
 import { submitAppeal } from '../../services/appealService';
 import { compressImageFile } from '../../services/attachmentService';
 import { Button } from '../ui/Button';
@@ -16,6 +17,7 @@ export function AppealModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const fileInputRef = useRef(null);
+  const noteInputRef = useRef(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -23,6 +25,13 @@ export function AppealModal({
     setProof(null);
     setError('');
   }, [isOpen]);
+
+  const { handleBackdropClick, handleContentClick } = useModalBehavior({
+    isOpen: Boolean(isOpen && profile),
+    onClose,
+    initialFocusRef: noteInputRef,
+    busy: submitting,
+  });
 
   if (!isOpen || !profile) return null;
 
@@ -70,11 +79,13 @@ export function AppealModal({
       role="dialog"
       aria-modal="true"
       aria-label="Submit Appeal"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
-      }}
+      onClick={handleBackdropClick}
     >
-      <form className="drawer-panel stack-md" onSubmit={handleSubmit}>
+      <form
+        className="drawer-panel stack-md"
+        onSubmit={handleSubmit}
+        onClick={handleContentClick}
+      >
         <div className="row-between">
           <h2>Submit Appeal</h2>
           <button
@@ -99,6 +110,7 @@ export function AppealModal({
           id="appeal-note"
           as="textarea"
           label="Short explanation"
+          inputRef={noteInputRef}
           required
           placeholder="Explain what happened or how the issue was resolved…"
           maxLength={800}

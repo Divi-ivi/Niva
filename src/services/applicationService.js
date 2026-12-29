@@ -36,6 +36,8 @@ import { isBlockedBetween } from './safetyService';
 import { getTaskPrivateAddress } from './taskService';
 import {
   getPrivateUpiId,
+  getProfileAvailability,
+  getProfilePrivacy,
   getUserProfile,
   getUsersMap,
   incrementUserReliabilityStat,
@@ -288,9 +290,14 @@ export async function getApplicationsForTask(taskId, posterProfile) {
   const disputesByApp = buildDisputesByApplicationMap(disputesList);
 
   const enriched = apps
-    .filter((app) => !isBlockedBetween(posterProfile, workersMap[app.workerId]))
+    .filter(
+      (app) =>
+        ['accepted', 'completed'].includes(app.status) ||
+        !isBlockedBetween(posterProfile, workersMap[app.workerId])
+    )
     .map((app) => {
       const worker = workersMap[app.workerId];
+      const workerPrivacy = getProfilePrivacy(worker);
       const dispute = disputesByApp[app.id] || null;
       return {
         ...app,
@@ -299,6 +306,8 @@ export async function getApplicationsForTask(taskId, posterProfile) {
         workerUpiId: '',
         hasDispute: Boolean(dispute),
         dispute,
+        workerPrivacy,
+        workerAvailability: getProfileAvailability(worker),
         workerName: worker?.name || app.workerName,
         workerPhotoURL: worker?.photoURL ?? app.workerPhotoURL ?? '',
         workerRating: Number(worker?.ratingAvg ?? app.workerRating ?? 0),
@@ -307,7 +316,11 @@ export async function getApplicationsForTask(taskId, posterProfile) {
           worker?.completedGigsCount ?? worker?.ratingCount ?? 0
         ),
         workerVerified: Boolean(worker?.phoneVerified),
-        workerSkills: worker?.skills?.length ? worker.skills : app.workerSkills || [],
+        workerSkills: workerPrivacy.showSkills
+          ? worker?.skills?.length
+            ? worker.skills
+            : app.workerSkills || []
+          : [],
       };
     });
 
@@ -364,7 +377,11 @@ export async function getApplicationsForWorker(workerProfile) {
   const disputesByApp = buildDisputesByApplicationMap(disputesList);
 
   const enriched = apps
-    .filter((app) => !isBlockedBetween(workerProfile, postersMap[app.posterId]))
+    .filter(
+      (app) =>
+        ['accepted', 'completed'].includes(app.status) ||
+        !isBlockedBetween(workerProfile, postersMap[app.posterId])
+    )
     .map((app) => {
       const dispute = disputesByApp[app.id] || null;
       return {

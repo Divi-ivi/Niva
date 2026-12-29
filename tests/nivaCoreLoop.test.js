@@ -13,7 +13,11 @@ import {
   submitAppeal,
   syncExpiredAppealStatus,
 } from '../src/services/appealService';
-import { loginUser, signupUser } from '../src/services/authService';
+import {
+  deleteAccountAndData,
+  loginUser,
+  signupUser,
+} from '../src/services/authService';
 import {
   acceptApplicant,
   applyToTask,
@@ -25,18 +29,25 @@ import {
   markWorkDoneByWorker,
   withdrawApplication,
 } from '../src/services/applicationService';
+import { hasActiveAlertFilters, saveGigAlert } from '../src/services/alertService';
 import {
+  markApplicationMessagesSeen,
   sendApplicationMessage,
   subscribeApplicationMessages,
 } from '../src/services/chatService';
 import { loadDemoDb, resetDemoDb } from '../src/services/demoStore';
 import { createDispute, getDisputesForUser } from '../src/services/disputeService';
+import { submitFeedback, deleteFeedbackEntry, fetchFeedbackEntries } from '../src/services/feedbackService';
 import {
   computeTopTagsFromReviews,
   getReviewsForUser,
   submitReview,
 } from '../src/services/reviewService';
-import { blockUser, createReport } from '../src/services/safetyService';
+import {
+  blockUser,
+  createReport,
+  createUserReport,
+} from '../src/services/safetyService';
 import {
   createTask,
   getCompletedGigsByWorker,
@@ -59,19 +70,35 @@ import {
   savePrivateUpiId,
   toggleSavedGig,
   toggleSavedWorker,
+  updateUserProfile,
+  getBlockedUidList,
+  getNotificationPrefs,
+  DEFAULT_NOTIFICATION_PREFS,
+  DEFAULT_PROFILE_PRIVACY,
+  exportUserData,
+  getProfileAvailability,
+  getProfilePrivacy,
 } from '../src/services/userService';
 import {
+  createNotification,
+  isNotificationTypeEnabled,
   markAllNotificationsRead,
   markChatNotificationsRead,
   markNotificationRead,
   NOTIFICATION_TYPES,
   subscribeNotifications,
 } from '../src/services/notificationService';
-import { AGE_TIERS, CATEGORIES, RISK_LEVELS } from '../src/utils/constants';
+import {
+  INDIA_STATES_CITIES,
+  STATES,
+  getCitiesForState,
+} from '../src/data/locations';
+import { AGE_TIERS, CATEGORIES, MAX_SKILLS, RISK_LEVELS, STARTER_SKILLS } from '../src/utils/constants';
 import { SEED_TASKS, SEED_USERS } from '../src/utils/seedData';
 import {
   formatGigShareMessage,
   getWhatsAppShareUrl,
+  shareGigLink,
 } from '../src/utils/share';
 import {
   buildUpiDeepLink,
@@ -1889,6 +1916,291 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       'utf8'
     );
     expect(serverSrc).toContain("'.webmanifest': 'application/manifest+json; charset=utf-8'");
+  });
+
+  it('includes complete 36 Indian States/UTs alphabetically, validates feedback, and renders OG/Twitter meta tags', async () => {
+    expect(STATES).toHaveLength(36);
+    expect(STATES).toEqual([...STATES].sort((a, b) => a.localeCompare(b)));
+    expect(STATES).toContain('Andaman and Nicobar Islands');
+    expect(STATES).toContain('Ladakh');
+    expect(STATES).toContain('Lakshadweep');
+    expect(STATES).toContain('Telangana');
+    expect(STATES).toContain('Uttarakhand');
+
+    STATES.forEach((st) => {
+      const cities = getCitiesForState(st);
+      expect(cities.length).toBeGreaterThan(0);
+      expect(cities).toEqual([...cities].sort((a, b) => a.localeCompare(b)));
+      expect(INDIA_STATES_CITIES[st]).toEqual(cities);
+    });
+
+    await expect(
+      submitFeedback({ message: '   ', type: 'bug', rating: null })
+    ).rejects.toThrow(/rating or write a message/i);
+
+    const ratingOnly = await submitFeedback({
+      message: '',
+      type: 'comment',
+      rating: 5,
+      userId: null,
+      pageUrl: 'https://niva-j2e3.onrender.com/',
+    });
+    expect(ratingOnly.type).toBe('comment');
+    expect(ratingOnly.rating).toBe(5);
+    expect(ratingOnly.message).toBe('');
+
+    const savedFeedback = await submitFeedback({
+      message: 'Filter drawer looks crisp on mobile.',
+      type: 'idea',
+      rating: null,
+      userId: 'user_worker_ananya',
+      pageUrl: 'https://niva-j2e3.onrender.com/tasks',
+    });
+    expect(savedFeedback.type).toBe('idea');
+    expect(savedFeedback.rating).toBeNull();
+    expect(savedFeedback.userId).toBe('user_worker_ananya');
+    const db = loadDemoDb();
+    expect(db.feedback[savedFeedback.id].message).toBe(
+      'Filter drawer looks crisp on mobile.'
+    );
+    expect(db.feedback[ratingOnly.id].rating).toBe(5);
+
+    const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('match /feedback/{feedbackId}');
+    expect(rules).toContain('allow create: if true;');
+    expect(rules).toContain(
+      "allow read, delete: if request.auth != null\n        && request.auth.uid == 'HGrmw7wCdVX11rF7Shvwje7bjCu2';"
+    );
+
+    const fetchedFeedback = await fetchFeedbackEntries();
+    expect(fetchedFeedback).toHaveLength(2);
+    await deleteFeedbackEntry(ratingOnly.id);
+    expect(await fetchFeedbackEntries()).toHaveLength(1);
+
+    // Native navigator.share + silent AbortError handling
+    const origShare = navigator.share;
+    const shareMock = vi.fn(async () => {
+      const err = new Error('Share canceled');
+      err.name = 'AbortError';
+      throw err;
+    });
+    Object.defineProperty(navigator, 'share', {
+      value: shareMock,
+      configurable: true,
+    });
+    const shareAbortRes = await shareGigLink({
+      id: 'task_share_abort',
+      title: 'Sketch logo',
+      pay: 400,
+      workMode: 'online',
+    });
+    expect(shareMock).toHaveBeenCalled();
+    expect(shareAbortRes.status).toBe('cancelled');
+    Object.defineProperty(navigator, 'share', {
+      value: origShare,
+      configurable: true,
+    });
+
+    const html = fs.readFileSync(path.resolve('index.html'), 'utf8');
+    expect(html).toContain('property="og:title" content="Niva — Work that fits your life"');
+    expect(html).toContain(
+      'content="Find and post flexible, short-term local and online gigs for students, teens, and homemakers."'
+    );
+    expect(html).toContain('property="og:type" content="website"');
+    expect(html).toContain('property="og:url" content="https://niva-j2e3.onrender.com/"');
+    expect(html).toContain('property="og:image"');
+    expect(html).toContain('name="twitter:card" content="summary_large_image"');
+    expect(fs.existsSync(path.resolve('public/og-image.png'))).toBe(true);
+
+    // Saved Search Gig Alerts, 5-skill cap, and Chat read receipts (`readBy`/`seenAt`)
+    expect(STARTER_SKILLS).toContain('Reel Editing');
+    expect(STARTER_SKILLS).toContain('Coding');
+    expect(MAX_SKILLS).toBe(5);
+    expect(hasActiveAlertFilters({ workMode: 'all', state: 'All', city: 'All' })).toBe(false);
+    expect(hasActiveAlertFilters({ selectedCategories: ['Design'], workMode: 'all', state: 'All', city: 'All' })).toBe(true);
+
+    const savedAlert = await saveGigAlert({
+      userId: 'user_worker_ananya',
+      filters: { selectedCategories: ['Design'], minPay: 500 },
+    });
+    expect(savedAlert.filters.selectedCategories).toEqual(['Design']);
+    expect(loadDemoDb().savedSearches[savedAlert.id]).toBeTruthy();
+
+    expect(rules).toContain('match /savedSearches/{id}');
+    expect(rules).toContain("affectedKeys().hasOnly(['readBy', 'seenAt'])");
+
+    const seenAppDb = loadDemoDb();
+    seenAppDb.applications.task_canva_menu_user_worker_ananya.status = 'accepted';
+    const { saveDemoDb: saveDbForChat } = await import('../src/services/demoStore');
+    saveDbForChat(seenAppDb);
+    const chatMsg = await sendApplicationMessage({
+      applicationId: 'task_canva_menu_user_worker_ananya',
+      senderUid: 'user_poster_meera',
+      text: 'Can you share a draft today?',
+      recipientUid: 'user_worker_ananya',
+    });
+    expect(chatMsg.readBy).toEqual(['user_poster_meera']);
+    const markedSeen = await markApplicationMessagesSeen(
+      'task_canva_menu_user_worker_ananya',
+      'user_worker_ananya'
+    );
+    expect(markedSeen).toBe(1);
+    const updatedChatMsg = loadDemoDb().applicationMessages[chatMsg.id];
+    expect(updatedChatMsg.readBy).toContain('user_worker_ananya');
+    expect(updatedChatMsg.seenAt).toBeTruthy();
+
+    // Profile visibility privacy defaults & persistence + Warm Charcoal dark palette tokens
+    expect(getProfilePrivacy(null)).toEqual(DEFAULT_PROFILE_PRIVACY);
+    const updatedPrivacyProfile = await updateUserProfile('user_worker_ananya', {
+      privacy: { showCity: false, showBio: false, showSkills: false, showMode: false },
+    });
+    expect(updatedPrivacyProfile.privacy).toEqual({
+      showCity: false,
+      showBio: false,
+      showSkills: false,
+      showMode: false,
+    });
+    const hiddenApps = await getApplicationsForTask(
+      'task_canva_menu',
+      await getUserProfile('user_poster_meera')
+    );
+    const hiddenWorkerApp = hiddenApps.find((a) => a.workerId === 'user_worker_ananya');
+    expect(hiddenWorkerApp.workerSkills).toEqual([]);
+
+    const tokensCss = fs.readFileSync(path.resolve('src/styles/tokens.css'), 'utf8');
+    expect(tokensCss).toContain('--bg-oat: #141413');
+    expect(tokensCss).toContain('--surface-linen: #1E1E1C');
+    expect(tokensCss).toContain('--sage-primary: #7C9A7E');
+  });
+
+  it('supports profile availability status, chat user reports & blocking enforcement, data export, and account deletion + rules', async () => {
+    expect(getProfileAvailability(null)).toBe('available');
+    expect(getProfileAvailability({ availability: 'open' })).toBe('available');
+    expect(getProfileAvailability({ availability: 'busy' })).toBe('unavailable');
+    expect(getProfileAvailability({ availability: 'hidden' })).toBe('hidden');
+
+    const updatedAvail = await updateUserProfile('user_worker_ananya', {
+      availability: 'unavailable',
+    });
+    expect(updatedAvail.availability).toBe('unavailable');
+    expect(getProfileAvailability(updatedAvail)).toBe('unavailable');
+
+    const appsWithAvail = await getApplicationsForTask(
+      'task_canva_menu',
+      await getUserProfile('user_poster_meera')
+    );
+    const ananyaApp = appsWithAvail.find(
+      (a) => a.workerId === 'user_worker_ananya'
+    );
+    expect(ananyaApp.workerAvailability).toBe('unavailable');
+
+    const hiddenAvail = await updateUserProfile('user_worker_ananya', {
+      availability: 'hidden',
+    });
+    expect(hiddenAvail.availability).toBe('hidden');
+
+    await expect(
+      createUserReport({
+        reporterId: 'user_poster_meera',
+        reportedUserId: 'user_poster_meera',
+        reason: 'Spam',
+      })
+    ).rejects.toThrow(/own account/i);
+
+    const chatReport = await createUserReport({
+      reporterId: 'user_poster_meera',
+      reportedUserId: 'user_worker_ananya',
+      chatId: 'task_canva_menu_user_worker_ananya',
+      reason: 'Payment scam',
+      note: 'Asked to pay off-platform',
+    });
+    expect(chatReport.reason).toBe('Payment scam');
+    expect(loadDemoDb().userReports[chatReport.id]).toBeTruthy();
+
+    const chatPrepDb = loadDemoDb();
+    chatPrepDb.applications.task_canva_menu_user_worker_ananya.status = 'accepted';
+    const { saveDemoDb: saveDbForModeration } = await import(
+      '../src/services/demoStore'
+    );
+    saveDbForModeration(chatPrepDb);
+
+    await blockUser('user_poster_meera', 'user_worker_ananya');
+    await expect(
+      sendApplicationMessage({
+        applicationId: 'task_canva_menu_user_worker_ananya',
+        senderUid: 'user_worker_ananya',
+        text: 'Hello?',
+        recipientUid: 'user_poster_meera',
+      })
+    ).rejects.toThrow(/blocked/i);
+
+    const exported = await exportUserData('user_worker_ananya');
+    expect(exported.uid).toBe('user_worker_ananya');
+    expect(exported.profile.availability).toBe('hidden');
+    expect(Array.isArray(exported.postedGigs)).toBe(true);
+    expect(Array.isArray(exported.applications)).toBe(true);
+    expect(Array.isArray(exported.savedSearches)).toBe(true);
+
+    // Notification preferences & blocked list helpers
+    expect(getNotificationPrefs(null)).toEqual(DEFAULT_NOTIFICATION_PREFS);
+    expect(
+      isNotificationTypeEnabled(NOTIFICATION_TYPES.NEW_MESSAGE, {
+        newMessages: false,
+      })
+    ).toBe(false);
+    await updateUserProfile('user_poster_meera', {
+      notificationPrefs: { ...DEFAULT_NOTIFICATION_PREFS, newMessages: false },
+    });
+    const suppressedNotif = await createNotification({
+      userId: 'user_poster_meera',
+      fromUserId: 'user_worker_ananya',
+      type: NOTIFICATION_TYPES.NEW_MESSAGE,
+      title: 'Suppressed message',
+      message: 'Should be skipped',
+    });
+    expect(suppressedNotif).toBeNull();
+    expect(
+      getBlockedUidList({
+        blockedUsers: ['user_worker_ananya'],
+        blockedUids: ['user_worker_ananya', 'u2'],
+      })
+    ).toEqual(['user_worker_ananya', 'u2']);
+
+    const baseCss = fs.readFileSync(path.resolve('src/styles/base.css'), 'utf8');
+    expect(baseCss).toContain('font-size: 16px');
+    const componentsCss = fs.readFileSync(path.resolve('src/styles/components.css'), 'utf8');
+    expect(componentsCss).toContain('.offline-banner');
+
+    const newSignup = await signupUser({
+      name: 'Temp Member',
+      email: 'temp-delete@niva.demo',
+      password: 'password123',
+      dob: '2000-03-04',
+    });
+    await savePrivateUpiId(newSignup.uid, 'temp@upi');
+    await saveGigAlert({
+      userId: newSignup.uid,
+      filters: { selectedCategories: ['Design'] },
+    });
+    await deleteAccountAndData(newSignup.uid);
+    const dbAfterDelete = loadDemoDb();
+    expect(dbAfterDelete.users[newSignup.uid]).toBeUndefined();
+    expect(dbAfterDelete.credentials['temp-delete@niva.demo']).toBeUndefined();
+    expect(dbAfterDelete.userPrivatePayouts[newSignup.uid]).toBeUndefined();
+    expect(
+      Object.values(dbAfterDelete.savedSearches || {}).some(
+        (s) => s.userId === newSignup.uid
+      )
+    ).toBe(false);
+
+    const rules = fs.readFileSync(path.resolve('firestore.rules'), 'utf8');
+    expect(rules).toContain('match /userReports/{id}');
+    expect(rules).toContain(
+      'request.resource.data.reporterId == request.auth.uid'
+    );
+    expect(rules).toContain(
+      'allow delete: if isSignedIn() && request.auth.uid == userId;'
+    );
   });
 });
 

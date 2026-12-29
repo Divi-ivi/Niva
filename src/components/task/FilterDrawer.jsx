@@ -1,14 +1,14 @@
-import { X } from 'lucide-react';
+import { Bell, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { STATES, getCitiesForState } from '../../data/locations';
+import { useModalBehavior } from '../../hooks/useModalBehavior';
+import { hasActiveAlertFilters } from '../../services/alertService';
 import {
   BROWSE_WORK_MODE_OPTIONS,
   CATEGORIES,
-  CITIES,
   EXPERIENCE_FILTER_OPTIONS,
-  INDIA_STATES_CITIES,
   MIN_PAY_OPTIONS,
   SORT_OPTIONS,
-  STATES,
   URGENCY_OPTIONS,
 } from '../../utils/constants';
 import { formatDate } from '../../utils/format';
@@ -22,6 +22,8 @@ export function FilterDrawer({
   isMinorWorker = false,
   onApply,
   onReset,
+  onNotifyMe = null,
+  savingAlert = false,
 }) {
   const [draft, setDraft] = useState(filters);
   const [dateInput, setDateInput] = useState('');
@@ -30,6 +32,11 @@ export function FilterDrawer({
     setDraft(filters);
     setDateInput('');
   }, [filters, isOpen]);
+
+  const { handleBackdropClick, handleContentClick } = useModalBehavior({
+    isOpen,
+    onClose,
+  });
 
   if (!isOpen) return null;
 
@@ -40,10 +47,8 @@ export function FilterDrawer({
     ? draft.selectedDates
     : [];
 
-  const cityOptions =
-    draft.state && draft.state !== 'All'
-      ? INDIA_STATES_CITIES[draft.state] || []
-      : CITIES.filter((c) => c !== 'Other');
+  const hasSelectedState = Boolean(draft.state && draft.state !== 'All');
+  const cityOptions = hasSelectedState ? getCitiesForState(draft.state) : [];
 
   const hasLocationFilter =
     (draft.state && draft.state !== 'All') ||
@@ -93,8 +98,13 @@ export function FilterDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="Filter gigs"
+      onClick={handleBackdropClick}
     >
-      <form className="drawer-panel filter-drawer" onSubmit={handleApply}>
+      <form
+        className="drawer-panel filter-drawer"
+        onSubmit={handleApply}
+        onClick={handleContentClick}
+      >
         <div className="row-between filter-drawer__header">
           <h2>Filter gigs</h2>
           <button
@@ -315,12 +325,25 @@ export function FilterDrawer({
                   as="select"
                   label="State"
                   value={draft.state || 'All'}
-                  onChange={(e) =>
-                    setDraft({ ...draft, state: e.target.value, city: 'All' })
-                  }
+                  onChange={(e) => {
+                    const nextState = e.target.value;
+                    const validCities =
+                      nextState && nextState !== 'All'
+                        ? getCitiesForState(nextState)
+                        : [];
+                    const nextCity =
+                      nextState &&
+                      nextState !== 'All' &&
+                      draft.city &&
+                      draft.city !== 'All' &&
+                      (draft.city === 'Other' || validCities.includes(draft.city))
+                        ? draft.city
+                        : 'All';
+                    setDraft({ ...draft, state: nextState, city: nextCity });
+                  }}
                 >
                   <option value="All">All States</option>
-                  {STATES.filter((s) => s !== 'Other').map((s) => (
+                  {STATES.map((s) => (
                     <option key={s} value={s}>
                       {s}
                     </option>
@@ -331,15 +354,19 @@ export function FilterDrawer({
                   id="filter-city"
                   as="select"
                   label="City"
-                  value={draft.city || 'All'}
+                  disabled={!hasSelectedState}
+                  value={hasSelectedState ? draft.city || 'All' : 'All'}
                   onChange={(e) => setDraft({ ...draft, city: e.target.value })}
                 >
-                  <option value="All">All Cities</option>
+                  <option value="All">
+                    {hasSelectedState ? 'All Cities' : 'Choose a state first'}
+                  </option>
                   {cityOptions.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
                   ))}
+                  {hasSelectedState && <option value="Other">Other</option>}
                 </Input>
               </div>
 
@@ -409,7 +436,7 @@ export function FilterDrawer({
           </div>
         </div>
 
-        {/* 9. Reset + Apply Filters (Sticky Footer) */}
+        {/* 9. Reset + Notify me + Apply Filters (Sticky Footer) */}
         <div className="filter-drawer__footer">
           <Button
             variant="soft"
@@ -422,6 +449,17 @@ export function FilterDrawer({
           >
             Reset
           </Button>
+          {hasActiveAlertFilters(draft) && onNotifyMe && (
+            <Button
+              variant="outline"
+              size="sm"
+              loading={savingAlert}
+              onClick={() => onNotifyMe(draft)}
+            >
+              <Bell size={15} strokeWidth={2} />
+              <span>Notify me</span>
+            </Button>
+          )}
           <Button
             type="submit"
             variant="primary"

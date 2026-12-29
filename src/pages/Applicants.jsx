@@ -26,7 +26,8 @@ import { formatPay, formatStatusLabel } from '../utils/format';
 export function Applicants() {
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, profile, notifications, unreadChatAppIds } = useAuth();
+  const { user, profile, notifications, unreadChatAppIds, unreadChatCountByApp } =
+    useAuth();
 
   const [task, setTask] = useState(null);
   const [taskLoading, setTaskLoading] = useState(true);
@@ -250,6 +251,7 @@ export function Applicants() {
                     accepting={acceptingId === app.id}
                     paymentBusy={payingId === app.id}
                     hasUnreadChat={unreadChatAppIds.includes(app.id)}
+                    unreadChatCount={unreadChatCountByApp?.[app.id] || 0}
                     onAccept={handleAccept}
                     onMarkPaid={handleMarkPaid}
                     onOpenChat={(selectedApp) => setChatApplication(selectedApp)}

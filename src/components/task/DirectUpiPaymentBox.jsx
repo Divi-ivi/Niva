@@ -3,11 +3,15 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  QrCode,
   ShieldAlert,
   Smartphone,
+  X,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { useModalBehavior } from '../../hooks/useModalBehavior';
 import { PAYMENT_STATUSES } from '../../utils/constants';
 import { formatPaymentModeLabel } from '../../utils/format';
 import { buildUpiDeepLink } from '../../utils/validators';
@@ -35,10 +39,20 @@ export function DirectUpiPaymentBox({
   const [savingUpi, setSavingUpi] = useState(false);
   const [disputeOpen, setDisputeOpen] = useState(false);
   const [localDispute, setLocalDispute] = useState(null);
+  const [showQr, setShowQr] = useState(false);
 
   useEffect(() => {
     setLocalDispute(null);
+    setShowQr(false);
   }, [application?.id]);
+
+  const {
+    handleBackdropClick: handleQrBackdropClick,
+    handleContentClick: handleQrContentClick,
+  } = useModalBehavior({
+    isOpen: showQr,
+    onClose: () => setShowQr(false),
+  });
 
   if (
     !application ||
@@ -70,8 +84,26 @@ export function DirectUpiPaymentBox({
     task?.advancePercent
   );
   const amount = Number(task?.pay || 0);
+  const hasCustomAdvance =
+    task?.paymentMode === 'upi' && Number(task?.advancePercent || 0) > 0;
+  const isLegacyAdvance =
+    task?.paymentMode === 'advance_50' || task?.paymentMode === '50_advance';
+  const advancePct = hasCustomAdvance
+    ? Number(task.advancePercent)
+    : isLegacyAdvance
+    ? 50
+    : 0;
+  const payableAmount =
+    advancePct > 0
+      ? Math.max(1, Math.round((amount * advancePct) / 100))
+      : amount;
   const workerUpiId = application.workerUpiId || '';
   const workerName = application.workerName || 'Helper';
+  const qrUpiUri = workerUpiId
+    ? `upi://pay?pa=${encodeURIComponent(workerUpiId)}&pn=${encodeURIComponent(
+        workerName
+      )}&am=${payableAmount}&cu=INR`
+    : '';
 
   async function handleCopyUpi() {
     if (!workerUpiId) return;
@@ -206,7 +238,75 @@ export function DirectUpiPaymentBox({
                     {copied ? <Check size={16} strokeWidth={2} /> : <Copy size={16} strokeWidth={2} />}
                     <span>{copied ? 'Copied!' : 'Copy UPI ID'}</span>
                   </Button>
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    aria-expanded={showQr}
+                    onClick={() => setShowQr((prev) => !prev)}
+                  >
+                    <QrCode size={16} strokeWidth={2} />
+                    <span>Show UPI QR</span>
+                  </Button>
                 </div>
+                {showQr && (
+                  <div
+                    className="drawer-backdrop"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="UPI QR payment code"
+                    onClick={handleQrBackdropClick}
+                  >
+                    <div
+                      className="drawer-panel stack-md"
+                      onClick={handleQrContentClick}
+                    >
+                      <div className="row-between">
+                        <h3>Scan UPI QR</h3>
+                        <button
+                          type="button"
+                          className="niva-btn niva-btn--ghost niva-btn--sm"
+                          aria-label="Hide UPI QR"
+                          onClick={() => setShowQr(false)}
+                        >
+                          <X size={20} strokeWidth={2} />
+                        </button>
+                      </div>
+                      <div className="upi-qr-card">
+                        <div className="upi-qr-card__frame">
+                          <QRCodeSVG
+                            value={qrUpiUri}
+                            size={180}
+                            bgColor="#FFFFFF"
+                            fgColor="#1E1E1C"
+                            level="M"
+                          />
+                        </div>
+                        <div className="upi-qr-card__info">
+                          <strong>{workerName}</strong>
+                          <span className="upi-qr-card__amount">
+                            ₹{payableAmount.toLocaleString('en-IN')}
+                            {advancePct > 0
+                              ? ` (${advancePct}% advance of ₹${amount.toLocaleString(
+                                  'en-IN'
+                                )})`
+                              : ''}
+                          </span>
+                          <span className="text-small text-muted">
+                            {workerUpiId}
+                          </span>
+                          <Button variant="soft" size="sm" onClick={handleCopyUpi}>
+                            {copied ? (
+                              <Check size={16} strokeWidth={2} />
+                            ) : (
+                              <Copy size={16} strokeWidth={2} />
+                            )}
+                            <span>{copied ? 'Copied!' : 'Copy UPI ID'}</span>
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             ) : (
               <p className="text-small text-muted">
