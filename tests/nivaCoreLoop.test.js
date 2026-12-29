@@ -1995,6 +1995,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
       workMode: 'online',
     });
     expect(shareMock).toHaveBeenCalledWith({
+      text: 'Sketch logo — ₹400 · Online on Niva',
       url: '/tasks/task_share_abort',
     });
     expect(shareAbortRes.status).toBe('cancelled');
@@ -2015,10 +2016,10 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
     expect(successShareMock).toHaveBeenCalledTimes(1);
     const sharePayload = successShareMock.mock.calls[0][0];
     expect(sharePayload).toEqual({
+      text: 'Design card — ₹500 · Online on Niva',
       url: 'https://niva-j2e3.onrender.com/tasks/task_share_ok',
     });
-    expect(sharePayload.text).toBeUndefined();
-    expect(sharePayload.title).toBeUndefined();
+    expect(sharePayload.text).not.toContain('https://');
     expect(shareOkRes.status).toBe('shared');
     if (origWindow === undefined) {
       delete globalThis.window;
@@ -2039,7 +2040,15 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
     );
     expect(html).toContain('property="og:type" content="website"');
     expect(html).toContain('property="og:url" content="https://niva-j2e3.onrender.com/"');
-    expect(html).toContain('property="og:image"');
+    expect(html).toContain(
+      'property="og:image" content="https://niva-j2e3.onrender.com/og-image.png?v=2"'
+    );
+    expect(html).toContain(
+      'name="twitter:image" content="https://niva-j2e3.onrender.com/og-image.png?v=2"'
+    );
+    expect(html).toContain('property="og:image:type" content="image/png"');
+    expect(html).toContain('property="og:image:width" content="1200"');
+    expect(html).toContain('property="og:image:height" content="630"');
     expect(html).toContain('name="twitter:card" content="summary_large_image"');
     expect(fs.existsSync(path.resolve('public/og-image.png'))).toBe(true);
 
@@ -2059,7 +2068,7 @@ describe('Niva MVP tiered safety, attachments & core loop', () => {
     expect(gigOgHtml).toContain(
       'Online gig on Niva. Tap to view details and apply.'
     );
-    expect(gigOgHtml).toContain('https://niva-j2e3.onrender.com/og-image.png');
+    expect(gigOgHtml).toContain('https://niva-j2e3.onrender.com/og-image.png?v=2');
 
     // Firestore REST lookup helper parses task fields & falls back cleanly on error
     const fsTask = await fetchTaskForOg('remote_gig_1', {

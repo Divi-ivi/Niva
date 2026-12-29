@@ -10,7 +10,7 @@ const INDEX_FILE = path.join(DIST_DIR, 'index.html');
 const ENV_FILE = path.resolve(__dirname, '../.env');
 const PORT = Number(process.env.PORT || 4173);
 const DEFAULT_ORIGIN = 'https://niva-j2e3.onrender.com';
-const CANONICAL_OG_IMAGE = 'https://niva-j2e3.onrender.com/og-image.png';
+const CANONICAL_OG_IMAGE = 'https://niva-j2e3.onrender.com/og-image.png?v=2';
 
 const SEED_TASKS_BY_ID = Object.fromEntries(
   SEED_TASKS.map((t) => [t.id, t])
